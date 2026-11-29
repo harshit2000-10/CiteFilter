@@ -39,6 +39,26 @@ def pyinstaller_args(lite):
     return [*args, str(ROOT / "citefilter_ui.py")]
 
 
+# the full edition ships the local model so it works offline; models/ is not in git, so fetch it when missing
+MODELS = {"specter2_base": ("allenai/specter2_base", ["config.json", "pytorch_model.bin", "special_tokens_map.json",
+                                                     "tokenizer_config.json", "tokenizer.json", "vocab.txt"]),
+          "specter2_adapter": ("allenai/specter2", ["adapter_config.json", "pytorch_adapter.bin", "README.md"])}
+
+
+def fetch_models():
+    missing = [name for name, (_, files) in MODELS.items()
+               if not all((ROOT / "models" / name / f).is_file() for f in files)]
+    if not missing:
+        return
+    print(f"      downloading the local model ({', '.join(missing)}, about 440 MB)", flush=True)
+    script = ("import sys\nfrom huggingface_hub import hf_hub_download\n"
+              "repo, folder, *files = sys.argv[1:]\n"
+              "for f in files:\n    hf_hub_download(repo, f, local_dir=folder)\n")
+    for name in missing:
+        repo, files = MODELS[name]
+        subprocess.run([str(PYTHON), "-c", script, repo, str(ROOT / "models" / name), *files], check=True)
+
+
 def find_inno_setup():
     candidates = [shutil.which("iscc")] + [
         str(Path(os.environ.get(var, "")) / "Inno Setup 6" / "ISCC.exe")
@@ -53,6 +73,8 @@ def main(args):
     if not (ROOT / "poppler").is_dir():
         raise SystemExit("The poppler folder is missing. Run setup_windows.bat first.")
     print(f"[1/3] PyInstaller ({'lite' if lite else 'full'} edition; the full one takes several minutes)", flush=True)
+    if not lite:
+        fetch_models()
     subprocess.run([str(PYTHON), "-m", "pip", "install", "--disable-pip-version-check", "pyinstaller"], check=True)
     subprocess.run([str(PYTHON), "-m", "PyInstaller", *pyinstaller_args(lite)], cwd=ROOT, check=True)
     app = ROOT / "dist" / "CiteFilter" / "CiteFilter.exe"
