@@ -8,6 +8,20 @@ and who to ask for permission to reuse a figure.
 
 These are suggestions, not verdicts: nothing is removed, weaker matches are only listed lower.
 
+## Download
+
+Windows 10/11, 64-bit. Latest version:
+
+| Installer | Size | What it includes |
+|---|---|---|
+| [**CiteFilter-Setup-full.exe**](https://github.com/harshit2000-10/CiteFilter/releases/latest/download/CiteFilter-Setup-full.exe) | 597 MB | Everything, with the local model (SPECTER2) built in so it works offline. Recommended. |
+| [CiteFilter-Setup-lite.exe](https://github.com/harshit2000-10/CiteFilter/releases/latest/download/CiteFilter-Setup-lite.exe) | 83 MB | Without the local model: matches by words only. |
+
+Windows shows a SmartScreen warning because the installer is not code-signed: click **More info**, then
+**Run anyway**. All versions are on the [Releases page](https://github.com/harshit2000-10/CiteFilter/releases).
+
+**See it working first:** the [results page](results/README.md) has an example report and the accuracy benchmark.
+
 ## What it does
 
 - **Papers per section** with a match %, after reading each paper's abstract and introduction.
@@ -191,6 +205,8 @@ against twice as many same-topic papers it does not cite, all judged on title an
 
     python tools/citation_benchmark.py build bench_data
     python tools/citation_benchmark.py score bench_data
+
+The full tables, per article and for figures, are on the [results page](results/README.md).
 
 Results (average precision, higher is better; random is about 0.33): word matching alone 0.610; words and
 the SPECTER2 local model averaged 50/50 (before) 0.514; words 85% + SPECTER2 15% (now) 0.589, with the best
