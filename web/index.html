@@ -1,0 +1,1449 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CiteFilter</title>
+<link rel="icon" href="/logo/citefilter_icon.png">
+<style>
+@font-face{font-family:'IBM Plex Sans';font-style:normal;font-weight:400 700;font-display:swap;src:url("/static/IBMPlexSans.woff2") format('woff2')}
+@font-face{font-family:'IBM Plex Mono';font-style:normal;font-weight:400;font-display:swap;src:url("/static/IBMPlexMono.woff2") format('woff2')}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:#EDF1F5;font-family:'IBM Plex Sans','Segoe UI',system-ui,sans-serif;color:#12263A;font-size:15px;line-height:1.45}
+button{font:inherit;color:inherit}
+a{color:#0E7C6E}a:hover{color:#0B5F54}
+h2,h3,p{margin:0}
+#app{min-height:100vh;display:flex;flex-direction:column}
+header{background:#16304A;padding:18px 28px;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+main{flex:1;width:100%;max-width:1180px;margin:0 auto;padding:24px 28px 36px}
+.card{background:#FFFFFF;border:1px solid #D6DEE7;border-radius:14px;padding:22px}
+.col{display:flex;flex-direction:column}
+.muted{font-size:13px;color:#556779}
+.num{width:24px;height:24px;border-radius:999px;background:#E2ECF4;color:#24507D;font-size:13px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;flex:none}
+.pill{font-size:12px;font-weight:500;padding:2px 8px;border-radius:999px;background:#E2ECF4;color:#24507D}
+.seg{display:grid;gap:4px;padding:4px;background:#EDF1F5;border-radius:12px}
+.seg button{min-height:44px;border:0;border-radius:9px;font-size:14px;font-weight:500;cursor:pointer;background:transparent;color:#556779;display:flex;align-items:center;justify-content:center;gap:8px;transition:background-color .15s ease,color .15s ease}
+.seg button[aria-pressed="true"]{background:#FFFFFF;color:#12263A;box-shadow:0 1px 3px rgba(18,38,58,.14)}
+.cf-btn{min-height:40px;padding:0 14px;border-radius:10px;border:1px solid #C3CFDB;background:#FFFFFF;font-size:14px;color:#12263A;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px;transition:background-color .15s ease,border-color .15s ease,transform .1s ease}
+.cf-btn:hover{border-color:#8FA4B8;background-color:#F3F6F9}
+.cf-btn:active,.cf-primary:active{transform:translateY(1px)}
+.cf-btn.icon{width:40px;padding:0;color:#556779}
+.cf-primary{border:0;background:#0E7C6E;color:#FFFFFF;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px;transition:filter .15s ease,transform .1s ease,box-shadow .15s ease}
+.cf-primary:hover{filter:brightness(1.1);box-shadow:0 8px 20px rgba(14,124,110,.28)}
+.cf-drop{width:100%;border:1.5px dashed #9FB2C6;border-radius:12px;background:#F6F9FB;display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer;color:#12263A;transition:border-color .15s ease,background-color .15s ease}
+.cf-drop:hover,.cf-drop.over{border-color:#0E7C6E;background-color:#EEF7F5}
+.cf-drop[disabled]{cursor:progress;opacity:.7}
+.tile-icon{width:44px;height:44px;border-radius:12px;background:#E2ECF4;color:#24507D;display:flex;align-items:center;justify-content:center;flex:none}
+.chip{display:flex;align-items:center;gap:14px;padding:14px;border:1px solid #CFE3DF;background:#F1F8F6;border-radius:12px;flex-wrap:wrap}
+.chip .tile-icon{border-radius:10px;background:#FFFFFF;border:1px solid #CFE3DF;color:#0E7C6E}
+.row{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 0;border-top:1px solid #E6ECF2;flex-wrap:wrap}
+.stepper{display:flex;align-items:center;border:1px solid #C3CFDB;border-radius:10px;overflow:hidden}
+.stepper button{width:44px;height:44px;border:0;background:#F6F9FB;color:#12263A;cursor:pointer;display:flex;align-items:center;justify-content:center}
+.stepper button:hover{background:#E9EFF4}
+.switch{width:56px;height:32px;border-radius:999px;border:0;padding:0;position:relative;cursor:pointer;background:#B9C6D3;transition:background-color .2s ease;flex:none}
+.switch[aria-pressed="true"]{background:#0E7C6E}
+.switch[disabled]{cursor:not-allowed;opacity:.5}
+.switch span{position:absolute;top:4px;left:4px;width:24px;height:24px;border-radius:999px;background:#FFFFFF;box-shadow:0 1px 3px rgba(18,38,58,.3);transition:left .2s ease}
+.switch[aria-pressed="true"] span{left:28px}
+.cf-paper{transition:border-color .12s ease,box-shadow .12s ease}
+.cf-paper:hover{border-color:#0E7C6E !important;box-shadow:0 6px 16px rgba(18,38,58,.16) !important}
+button:focus-visible,input:focus-visible{outline:2px solid #0E7C6E;outline-offset:2px}
+.mono{font-family:'IBM Plex Mono',ui-monospace,Consolas,monospace}
+.stat{padding:14px;border-radius:12px;background:#F6F9FB;border:1px solid #E3E9EF}
+.stat b{font-size:26px;font-weight:700;line-height:1.1;display:block}
+.stat b span{font-size:15px;font-weight:500;color:#556779}
+#error-slot:empty{display:none}
+.banner{display:flex;gap:12px;align-items:flex-start;padding:14px 16px;border-radius:12px;background:#FBE6DA;border:1px solid #F0C4A8;color:#8F3A0E;margin-bottom:16px;animation:cf-rise .3s ease both}
+.overlay{position:fixed;inset:0;background:rgba(15,34,54,.45);display:flex;align-items:center;justify-content:center;padding:20px;z-index:50;animation:cf-fade .15s ease both}
+.modal{width:100%;max-width:480px;max-height:86vh;overflow:auto;background:#FFFFFF;border-radius:14px;padding:22px;display:flex;flex-direction:column;gap:14px;box-shadow:0 20px 50px rgba(15,34,54,.35);animation:cf-rise .2s ease both}
+.modal label{display:flex;flex-direction:column;gap:5px;font-size:13px;color:#556779}
+.modal input[type=text],.modal input[type=password]{min-height:42px;border:1px solid #C3CFDB;border-radius:10px;padding:0 12px;font:inherit;color:#12263A;background:#F6F9FB}
+.modal textarea{border:1px solid #C3CFDB;border-radius:10px;padding:10px 12px;font:13px/1.5 'IBM Plex Mono',ui-monospace,Consolas,monospace;color:#12263A;background:#F6F9FB;resize:vertical;min-height:96px}
+.modal.wide{max-width:640px}
+.modal label:has(> input[type=checkbox]){flex-direction:row;align-items:center}
+.linkbtn{border:0;background:none;padding:0;font-size:13px;color:#0E7C6E;text-decoration:underline;cursor:pointer}
+.added-row{display:flex;gap:10px;align-items:flex-start;padding:9px 0;border-top:1px solid #E6ECF2;font-size:13px}
+.tagpdf{font-size:11px;font-weight:600;padding:1px 7px;border-radius:999px;white-space:nowrap}
+.pick{min-height:44px;text-align:left;padding:0 14px;border:1px solid #D6DEE7;border-radius:10px;background:#FFFFFF;cursor:pointer;font-size:14px}
+.pick:hover{border-color:#0E7C6E;background:#EEF7F5}
+.libnav{min-height:38px;padding:0 14px;border-radius:999px;border:1px solid rgba(255,255,255,.28);background:transparent;color:#DCE6F0;font-size:13px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:8px;transition:background-color .15s ease,border-color .15s ease}
+.libnav:hover{background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.5)}
+.libnav[aria-current="page"]{background:#5FD3C2;border-color:#5FD3C2;color:#0F2236}
+.libnav .count{font-size:11px;font-weight:600;padding:1px 7px;border-radius:999px;background:rgba(255,255,255,.16)}
+.libnav[aria-current="page"] .count{background:rgba(15,34,54,.14)}
+.lib-side{flex:0 0 230px;min-width:0;padding:14px;position:sticky;top:16px}
+.lib-side h3{font-size:12px;font-weight:600;color:#556779;text-transform:uppercase;letter-spacing:.06em;margin:14px 8px 6px}
+.lib-view{width:100%;min-height:36px;border:0;border-radius:8px;background:transparent;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 10px;font-size:14px;color:#12263A;cursor:pointer;text-align:left}
+.lib-view:hover{background:#F1F5F9}
+.lib-view[aria-current="true"]{background:#E3F2EF;color:#0B5F54;font-weight:600}
+.lib-view span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lib-view .n{font-size:12px;color:#556779;font-weight:500}
+.lib-tools{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.lib-tools input[type=search],.lib-tools select,.lib-bulk select,.field select{min-height:40px;border:1px solid #C3CFDB;border-radius:10px;padding:0 12px;font:inherit;font-size:14px;color:#12263A;background:#FFFFFF}
+.lib-tools input[type=search]{flex:1 1 220px;min-width:0}
+.lib-row{display:flex;gap:12px;align-items:flex-start;padding:12px 4px;border-top:1px solid #E6ECF2}
+.lib-row:hover{background:#FAFCFD}
+.lib-row input[type=checkbox]{margin-top:4px;width:16px;height:16px;accent-color:#0E7C6E;flex:none}
+.lib-title{border:0;background:none;padding:0;text-align:left;font-size:15px;font-weight:600;color:#12263A;cursor:pointer;overflow-wrap:anywhere;line-height:1.35}
+.lib-title:hover{color:#0E7C6E;text-decoration:underline}
+.lib-row.read .lib-title{font-weight:500;color:#3E5163}
+.lib-chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.chip-p{font-size:12px;padding:1px 8px;border-radius:999px;background:#E3F2EF;color:#0B5F54}
+.chip-t{font-size:12px;padding:1px 8px;border-radius:999px;background:#EDF1F5;color:#3E5163}
+.lib-bulk{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:10px 12px;border-radius:12px;background:#16304A;color:#FFFFFF;font-size:14px}
+.lib-bulk .cf-btn{min-height:34px;font-size:13px}
+.lib-bulk select{min-height:34px;font-size:13px}
+.dot{width:10px;height:10px;border-radius:999px;border:2px solid #0E7C6E;flex:none;margin-top:6px}
+.dot.on{background:#0E7C6E}
+.field{display:flex;flex-direction:column;gap:5px;font-size:13px;color:#556779}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#16304A;color:#FFFFFF;padding:10px 16px;border-radius:10px;font-size:14px;box-shadow:0 10px 24px rgba(15,34,54,.3);z-index:60;animation:cf-rise .2s ease both}
+@media (max-width:760px){.lib-side{flex-basis:100%;position:static}}
+@keyframes cf-spin{to{transform:rotate(360deg)}}
+@keyframes cf-pulse{0%,100%{opacity:.35;transform:scale(.85)}50%{opacity:.9;transform:scale(1.08)}}
+@keyframes cf-blink{0%,100%{opacity:1}50%{opacity:.25}}
+@keyframes cf-stripes{from{background-position:0 0}to{background-position:32px 0}}
+@keyframes cf-rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@keyframes cf-fade{from{opacity:0}to{opacity:1}}
+@keyframes cf-pop{0%{transform:scale(.6);opacity:0}60%{transform:scale(1.08);opacity:1}100%{transform:scale(1);opacity:1}}
+@keyframes cf-fly{0%{transform:translate(0,0) rotate(-8deg);opacity:0}12%{opacity:1}72%{transform:translate(226px,-34px) rotate(6deg) scale(.55);opacity:1}100%{transform:translate(252px,-22px) rotate(0) scale(.15);opacity:0}}
+@keyframes cf-out0{0%{transform:translate(0,0) scale(.3);opacity:0}15%{transform:translate(0,0) scale(1);opacity:1}85%{opacity:1}100%{transform:translate(105px,-143px) scale(.7);opacity:0}}
+@keyframes cf-out1{0%{transform:translate(0,0) scale(.3);opacity:0}15%{transform:translate(0,0) scale(1);opacity:1}85%{opacity:1}100%{transform:translate(105px,-107px) scale(.7);opacity:0}}
+@keyframes cf-out2{0%{transform:translate(0,0) scale(.3);opacity:0}15%{transform:translate(0,0) scale(1);opacity:1}85%{opacity:1}100%{transform:translate(105px,-71px) scale(.7);opacity:0}}
+@keyframes cf-out3{0%{transform:translate(0,0) scale(.3);opacity:0}15%{transform:translate(0,0) scale(1);opacity:1}85%{opacity:1}100%{transform:translate(105px,-35px) scale(.7);opacity:0}}
+@keyframes cf-out4{0%{transform:translate(0,0) scale(.3);opacity:0}15%{transform:translate(0,0) scale(1);opacity:1}85%{opacity:1}100%{transform:translate(105px,1px) scale(.7);opacity:0}}
+@keyframes cf-out5{0%{transform:translate(0,0) scale(.3);opacity:0}15%{transform:translate(0,0) scale(1);opacity:1}85%{opacity:1}100%{transform:translate(105px,37px) scale(.7);opacity:0}}
+.rise{animation:cf-rise .3s ease both}
+.pop{animation:cf-pop .3s ease both}
+@media (prefers-reduced-motion: reduce){.cf-anim{animation:none !important}}
+</style>
+</head>
+<body>
+<div id="app">
+<header>
+  <div style="display:flex;align-items:center;gap:14px">
+    <div style="width:46px;height:46px;border-radius:12px;background:#24507D;display:flex;align-items:center;justify-content:center;color:#FFFFFF">
+      <svg width="28" height="28" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M5 6h22l-8 10v8l-6 3V16z"></path><path d="M13 9.5v2.5M17 9.5v2.5"></path></svg>
+    </div>
+    <div class="col">
+      <div style="font-size:26px;font-weight:700;letter-spacing:-0.01em;color:#FFFFFF;line-height:1.1">Cite<span style="color:#5FD3C2">Filter</span></div>
+      <div style="font-size:13px;color:#A9BCD0">Papers and figures for your article, suggested</div>
+    </div>
+  </div>
+  <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
+    <nav id="steps-nav" aria-label="Progress" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"></nav>
+    <button class="libnav" id="lib-nav" data-act="library">My Library <span class="count" id="lib-nav-count"></span></button>
+  </div>
+</header>
+<main id="main"></main>
+</div>
+<div id="modal-root"></div>
+
+<script>
+"use strict";
+const TOKEN = "__TOKEN__";
+const ACCENT = "#0E7C6E";
+const TICK = 60, GAME_H = 340, SLOT_COUNT = 6, LANES = ["2%", "35%", "68%"];
+const SOURCES = [
+  { id: "zotero", label: "From Zotero", cta: "Connect to Zotero", hint: "Pick a collection from your Zotero library" },
+  { id: "csv", label: "CSV export", cta: "Choose a CSV file", hint: "A Zotero CSV export with titles and abstracts" },
+  { id: "pdf", label: "PDF folder", cta: "Choose a folder of PDFs", hint: "No Zotero needed: titles and figures are read straight from the PDFs" },
+  { id: "library", label: "My Library", cta: "Use papers from My Library", hint: "Your own collection, kept on this computer" },
+  { id: "online", label: "Search online", cta: "Search the internet for papers", hint: "OpenAlex, Semantic Scholar and arXiv. Only short search phrases are sent, never your draft" }
+];
+// Citation Catch is only a game to pass the time: its papers are made up and are not your library.
+const OFFTOPIC = ["Deep learning for crop yield forecasting", "Urban heat islands in coastal megacities", "Microplastics in river sediments",
+  "Graph neural networks for traffic forecasting", "Low-carbon cement for coastal housing", "Consumer trust in online reviews",
+  "Bird migration under changing wind patterns", "Pricing strategies in ride-sharing markets", "Sleep patterns of first-year students"];
+const PACKS = [
+  { keys: ["microwave absorption", "MXene", "reflection loss", "graphene"], trick: "Microwave ovens and household energy use",
+    relevant: ["MXene foams for broadband microwave absorption", "Reflection loss of porous carbon at X-band", "Graphene aerogels with tuned impedance matching",
+      "Ultralight carbon lattices for microwave absorption", "Ti3C2 MXene films for EMI shielding", "Graphene-wrapped ferrites below -40 dB reflection loss",
+      "Hollow carbon spheres for microwave absorption", "Reflection loss tuning in gyroid architectures", "Nitrogen-doped graphene for radar absorbers", "MXene / polymer foams for lightweight shielding"] },
+  { keys: ["perovskite solar cells", "electron transport layer", "hysteresis", "trap states"], trick: "Solar panel subsidies and household adoption",
+    relevant: ["SnO2 electron transport layers for perovskite solar cells", "Ion migration and hysteresis in perovskite devices", "Trap states at the perovskite / TiO2 interface",
+      "Low-temperature electron transport layers for flexible cells", "Hysteresis-free perovskite solar cells by interface passivation", "Deep trap states measured by thermal admittance",
+      "Fullerene electron transport layers and device stability", "Open-circuit voltage decay in perovskite solar cells", "Defect passivation with alkali halides", "Charge extraction at doped electron transport layers"] },
+  { keys: ["medical imaging", "deep learning", "diagnosis", "explainability"], trick: "Imaging the deep sea floor with sonar",
+    relevant: ["Deep learning for chest X-ray diagnosis", "Explainability of CNNs in medical imaging", "Multimodal fusion of imaging and clinical notes",
+      "Saliency maps for tumour diagnosis", "Deep learning triage of retinal scans", "Uncertainty estimates in medical imaging models",
+      "Explainability methods clinicians trust", "Self-supervised learning for MRI diagnosis", "Bias audits of diagnosis models", "Federated deep learning across hospitals"] }
+];
+
+const ICON = {
+  up: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V5"></path><path d="M7 10l5-5 5 5"></path><path d="M5 20h14"></path></svg>',
+  doc: (s) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"></path><path d="M14 3v5h5"></path><path d="M9 13h6M9 17h4"></path></svg>`,
+  books: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19V5a1 1 0 0 1 1-1h3v16H5a1 1 0 0 1-1-1z"></path><path d="M8 4h4v16H8"></path><path d="M14.5 5.5l3.5-1 3 14.5-3.5 1z"></path></svg>',
+  x: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg>',
+  minus: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14"></path></svg>',
+  plus: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>',
+  sliders: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"></path><circle cx="16" cy="7" r="2"></circle><circle cx="10" cy="17" r="2"></circle></svg>',
+  check: (s, w) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>`,
+  play: (s) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z" fill="currentColor"></path></svg>`,
+  pad: (s, extra) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ${extra || ""}><rect x="3" y="7" width="18" height="10" rx="5"></rect><path d="M8 10v4M6 12h4"></path><circle cx="15.5" cy="11" r=".9" fill="currentColor"></circle><circle cx="17.5" cy="13" r=".9" fill="currentColor"></circle></svg>`,
+  wave: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"></path></svg>',
+  funnel: (s) => `<svg width="${s}" height="${s}" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M5 6h22l-8 10v8l-6 3V16z"></path><path d="M13 9.5v2.5M17 9.5v2.5"></path></svg>`,
+  table: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="M3 10h18M3 15h18M9 4v16"></path></svg>',
+  warn: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;margin-top:1px"><path d="M12 4l9 16H3z"></path><path d="M12 10v4M12 17v.5"></path></svg>',
+  bang: '<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v9M12 18v.5"></path></svg>'
+};
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const clamp01 = (x) => Math.max(0, Math.min(1, x));
+function setText(id, text) { const el = $(id); if (el && el.dataset.v !== String(text)) { el.dataset.v = String(text); el.textContent = text; } }
+function setHtml(id, html) { const el = $(id); if (el && el.dataset.v !== html) { el.dataset.v = html; el.innerHTML = html; } }
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+function fmt(sec) {
+  const s = Math.max(0, Math.round(sec));
+  return String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0");
+}
+
+let S = { draft: null, papers: null, figs: 3, semantic: false, ai: { on: false }, local_model: true, run: { status: "idle" } };
+const ui = { stage: "setup", source: "zotero", tab: "watch", busy: "", error: "", cancelling: false, resultsReady: false,
+             shown: 0, syncedAt: 0, lastHtml: {}, wasOk: {}, logCount: 0, stepKey: "", leaving: false, dead: false };
+const game = { playing: false, played: false, slots: [], score: 0, streak: 0, best: 0, cited: 0, skipped: 0, totalCited: 0,
+               flash: null, lastScore: 0, lastCited: 0, gt: 0, nextSpawn: 0, nextId: 1, lastLane: -1, timer: null, pack: PACKS[0] };
+
+// ---------- talking to the app ----------
+async function api(name, body, quiet) {
+  let data;
+  try {
+    const reply = await fetch("/api/" + name, { method: "POST", headers: { "Content-Type": "application/json", "X-CiteFilter-Token": TOKEN }, body: JSON.stringify(body || {}) });
+    data = await reply.json();
+  } catch (err) {
+    ui.misses = (ui.misses || 0) + 1;
+    if (!ui.leaving && (!quiet || ui.misses >= 4)) died();
+    return {};
+  }
+  ui.misses = 0;
+  if (data.error && !quiet) ui.error = data.error;
+  absorb(data);
+  return data;
+}
+
+function died() {
+  if (ui.dead) return;
+  ui.dead = true;
+  stopGameTimer();
+  $("modal-root").innerHTML = `<div class="overlay"><div class="modal" style="text-align:center;align-items:center">
+    <h2 style="font-size:20px;font-weight:700">CiteFilter has stopped</h2>
+    <p class="muted" style="font-size:14px">This window lost its connection to the app. Close it and open CiteFilter again.</p></div></div>`;
+}
+
+function absorb(data) {
+  if (!data || !data.run) return;
+  S = data;
+  ui.syncedAt = performance.now();
+  if (S.papers) ui.source = S.papers.source;
+  const status = S.run.status;
+  if (status !== "running") ui.cancelling = false;
+  if (ui.stage === "library") return libSynced();
+  if (ui.stage !== "running") renderHeader();
+  if (ui.stage === "setup") {
+    if (status === "running" && !ui.cancelling) return enterRunning();
+    if (status === "done") return enterDone();
+    if (status === "error") { ui.error = S.run.error; api("reset", {}, true); }
+    renderSetup();
+  } else if (ui.stage === "running") {
+    if (status === "done") {
+      if (game.playing) { if (!ui.resultsReady) { ui.resultsReady = true; game.flash = { text: "Results ready", kind: "good", until: game.gt + 30 }; updateRunning(); } }
+      else if (!ui.finishing) { ui.finishing = true; setTimeout(enterDone, 650); }
+    } else if (status === "error") {
+      ui.error = S.run.error; pauseGame(); api("reset", {}, true); enterSetup();
+    } else if (status === "idle") {
+      pauseGame(); enterSetup();
+    }
+  } else if (ui.stage === "done" && status !== "done") {
+    enterSetup();
+  }
+}
+
+// ---------- header ----------
+function renderHeader() {
+  const at = ui.stage === "setup" ? 0 : ui.stage === "running" ? 1 : ui.stage === "library" ? -1 : 2;
+  const nav = $("lib-nav");
+  if (ui.stage === "library") nav.setAttribute("aria-current", "page"); else nav.removeAttribute("aria-current");
+  nav.innerHTML = ui.stage === "library" ? `Back to ${S.run.status === "running" ? "the run" : S.run.status === "done" ? "results" : "set up"}`
+    : `My Library <span class="count">${(S.library && S.library.count) || 0}</span>`;
+  nav.dataset.act = ui.stage === "library" ? "lib-back" : "library";
+  $("steps-nav").innerHTML = ["Set up", "Running", "Results"].map((label, i) => {
+    const done = at >= 0 && i < at, cur = i === at;
+    return `<div style="display:flex;align-items:center;gap:8px;padding:6px 12px 6px 6px;border-radius:999px;background:${cur ? "rgba(95,211,194,.16)" : "transparent"};color:${cur ? "#FFFFFF" : done ? "#BFD0E0" : "#8FA4BA"};font-size:13px;font-weight:500;transition:background-color .2s ease">
+      <span style="width:22px;height:22px;border-radius:999px;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:600;background:${cur ? "#5FD3C2" : done ? "#2E5A84" : "transparent"};color:${cur ? "#0F2236" : done ? "#FFFFFF" : "#8FA4BA"}">${done ? "✓" : i + 1}</span>
+      <span>${label}</span></div>`;
+  }).join("");
+}
+
+// ---------- set up ----------
+function enterSetup() {
+  ui.stage = "setup"; ui.resultsReady = false; ui.finishing = false; ui.lastHtml = {};
+  stopTicker();
+  $("main").innerHTML = `<div id="error-slot"></div>
+    <div style="display:flex;flex-wrap:wrap;gap:20px;align-items:flex-start">
+      <div class="col" style="flex:999 1 560px;min-width:0;gap:16px">
+        <section class="card col" id="draft-card" style="gap:14px"></section>
+        <section class="card col" id="papers-card" style="gap:14px"></section>
+        <section class="card col" id="options-card" style="gap:4px"></section>
+      </div>
+      <aside class="card col" id="ready-card" style="flex:1 1 300px;min-width:0;gap:16px"></aside>
+    </div>`;
+  renderHeader();
+  renderSetup();
+}
+
+function put(id, html) {  // only touch a card whose content changed, so finished animations do not replay
+  if (ui.lastHtml[id] === html) return;
+  ui.lastHtml[id] = html;
+  $(id).innerHTML = html;
+}
+
+function renderSetup() {
+  if (ui.stage !== "setup") return;
+  const src = SOURCES.find((x) => x.id === ui.source) || SOURCES[0];
+  const stopping = S.run.status === "running";
+
+  put("error-slot", ui.error ? `<div class="banner" role="alert">${ICON.warn}<div style="flex:1;min-width:0;overflow-wrap:anywhere"><strong>That did not work.</strong> ${esc(ui.error)}</div>
+      <button class="cf-btn icon" data-act="dismiss" aria-label="Dismiss" style="background:transparent;border-color:#E0B093;color:#8F3A0E;min-height:32px;width:32px">${ICON.x}</button></div>` : "");
+
+  put("draft-card", `<div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap"><span class="num">1</span>
+      <h2 style="font-size:18px;font-weight:600">Your draft</h2><span class="muted">Research or review article · .docx, .md, .tex, .txt</span></div>` +
+    (S.draft ? `<div class="chip rise">
+        <span class="tile-icon">${ICON.doc(22)}</span>
+        <div style="flex:1 1 200px;min-width:0"><div style="font-weight:600;overflow-wrap:anywhere">${esc(S.draft.name)}</div>
+          <div class="muted">${plural(S.draft.sections, "section")} found · ${S.draft.words.toLocaleString()} words</div></div>
+        <div style="display:flex;gap:8px"><button class="cf-btn" data-act="pick-draft">Change</button>
+          <button class="cf-btn icon" data-act="clear-draft" aria-label="Remove draft">${ICON.x}</button></div></div>`
+     : `<button class="cf-drop" id="drop-draft" data-act="pick-draft" ${ui.busy === "draft" ? "disabled" : ""} style="min-height:128px;gap:8px;padding:20px">
+        <span class="tile-icon">${ICON.up}</span>
+        <span style="font-weight:500">${ui.busy === "draft" ? "Pick the file in the window that opened…" : `Drop your draft here, or <span style="color:${ACCENT};text-decoration:underline">browse</span>`}</span>
+        <span class="muted">CiteFilter reads its headings to split it into sections</span></button>`));
+
+  put("papers-card", `<div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap"><span class="num">2</span>
+      <h2 style="font-size:18px;font-weight:600">Your papers</h2><span class="muted">The library CiteFilter picks from</span></div>
+    <div class="seg" role="group" aria-label="Where your papers come from" style="grid-template-columns:repeat(auto-fit,minmax(96px,1fr))">
+      ${SOURCES.map((x) => `<button data-act="source" data-id="${x.id}" aria-pressed="${x.id === ui.source}">${x.label}</button>`).join("")}</div>` +
+    (S.papers ? `<div class="chip rise">
+        <span class="tile-icon">${ICON.books}</span>
+        <div style="flex:1 1 200px;min-width:0"><div style="font-weight:600;overflow-wrap:anywhere">${esc(S.papers.label)}</div>
+          <div class="muted">${esc(S.papers.meta)}</div></div>
+        <div style="display:flex;gap:8px">${["online", "library"].includes(S.papers.source) ? "" : `<button class="cf-btn" data-act="pick-papers">Change</button>`}
+          <button class="cf-btn icon" data-act="clear-papers" aria-label="Remove papers">${ICON.x}</button></div></div>`
+     : `<button class="cf-drop" data-act="pick-papers" ${ui.busy === "papers" ? "disabled" : ""} style="min-height:112px;gap:6px;padding:18px">
+        <span class="tile-icon">${ICON.books}</span>
+        <span style="font-weight:500;color:${ACCENT};text-decoration:underline">${ui.busy === "papers" ? (ui.source === "zotero" ? "Asking Zotero…" : "Pick it in the window that opened…") : src.cta}</span>
+        <span class="muted">${src.hint}</span></button>`) +
+    `<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:13px;color:#3E5163">
+      <button class="cf-btn" data-act="added" style="min-height:36px">${ICON.plus} Add to My Library</button>
+      <button class="cf-btn" data-act="library" style="min-height:36px">${ICON.books} Open My Library</button>
+      ${libRunLine()}</div>`);
+
+  const rated = S.ai.on ? `An online AI model (${esc(S.ai.model)}) also rates the papers, picks figures and drafts the emails${S.semantic && S.local_model ? ". The local model's rating is shown beside the AI's" : ""}.`
+    : S.ai.configured ? `Switched off. Your settings for ${esc(S.ai.model)} are kept: turn it on to use them.`
+    : "Optional. Connect an AI model with an API key (Claude, OpenAI and others) or one running on this computer, to rate papers, pick figures and write the emails.";
+  const check = S.ai.check || { state: "untested" };
+  let host = ""; try { host = new URL(S.ai.url).host; } catch (err) { host = S.ai.url || ""; }
+  const local = /^(localhost|127\.0\.0\.1)(:|$)/.test(host);
+  const again = `<button data-act="ai-check" style="border:0;background:none;padding:0;font-size:13px;color:${ACCENT};text-decoration:underline;cursor:pointer">`;
+  const aiState = !S.ai.on ? "" : `<div id="ai-state" style="display:flex;align-items:flex-start;gap:8px;margin-top:6px;font-size:13px">` + (
+      check.state === "checking" ? `<span class="cf-anim" style="width:14px;height:14px;flex:none;margin-top:2px;border-radius:999px;border:2px solid #D3E6E2;border-top-color:${ACCENT};animation:cf-spin .8s linear infinite"></span><span style="color:#3E5163">Testing the connection…</span>`
+    : check.state === "ok" ? `<span style="width:16px;height:16px;flex:none;margin-top:1px;border-radius:999px;background:${ACCENT};color:#FFFFFF;display:flex;align-items:center;justify-content:center">${ICON.check(10, 3.4)}</span><span style="color:#0B5F54"><strong>Connected.</strong> ${esc(S.ai.model)} answered in ${check.seconds} s. ${again}Test again</button></span>`
+    : check.state === "failed" ? `<span style="color:#8F3A0E;flex:none;margin-top:-1px">${ICON.warn}</span><span style="color:#8F3A0E;overflow-wrap:anywhere"><strong>Not working.</strong> ${esc(check.message)} ${again}Test again</button></span>`
+    : `<span style="color:#556779">Connection not tested yet. ${again}Test it now</button></span>`) + `</div>
+      <div class="muted" style="margin-top:4px">${local ? "This model runs on this computer: nothing leaves it." : `${S.ai.has_key ? "Uses your API key. " : ""}Excerpts of your draft, abstracts and figure captions are sent to ${esc(host)}.`}</div>`;
+  const meaningPill = !S.local_model ? "not in this edition" : "SPECTER2 · runs on this computer";
+  const meaningText = !S.local_model ? "The lite edition has no local model. Install the full edition to use it."
+    : "Finds papers that say the same thing in different words. Nothing is sent out." + (S.ai.on && S.semantic ? " It runs together with AI assist: you get both ratings." : "");
+  const onlineSource = !!(S.papers && S.papers.source === "online") || (!S.papers && ui.source === "online");
+  const searchOn = onlineSource || !!S.search;
+  const keys = S.search_keys || {};
+  const searchKeys = `<button class="linkbtn" data-act="search-keys">Search keys${keys.OPENALEX_API_KEY || keys.S2_API_KEY ? " (saved)" : " (optional)"}</button>`;
+  put("options-card", `<div style="display:flex;align-items:baseline;gap:10px;margin-bottom:8px"><span class="num">3</span><h2 style="font-size:18px;font-weight:600">Options</h2></div>
+    <div class="row"><div style="flex:1 1 240px"><div style="font-weight:500">Figures per section</div><div class="muted">How many figures to suggest under each heading</div></div>
+      <div class="stepper"><button data-act="figs" data-step="-1" aria-label="Fewer figures">${ICON.minus}</button>
+        <span aria-live="polite" style="min-width:48px;text-align:center;font-weight:600;font-size:17px">${S.figs}</span>
+        <button data-act="figs" data-step="1" aria-label="More figures">${ICON.plus}</button></div></div>
+    <div class="row"><div style="flex:1 1 240px"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span style="font-weight:500">Match papers by meaning too</span>
+          <span class="pill">${meaningPill}</span></div>
+        <div class="muted">${meaningText}</div></div>
+      <button class="switch" data-act="semantic" aria-pressed="${S.semantic && S.local_model}" aria-label="Match papers by meaning" ${S.local_model ? "" : "disabled"}><span></span></button></div>
+    ${S.reranker ? `<div class="row"><div style="flex:1 1 240px"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span style="font-weight:500">Re-check the top matches</span>
+          <span class="pill">reranker · runs on this computer</span></div>
+        <div class="muted">${S.semantic ? "Reads each section's best candidates and figure captions together with your text, for a sharper rating. Adds about a minute the first time; repeat runs reuse its results." : "Needs the meaning match above."}</div></div>
+      <button class="switch" data-act="recheck" aria-pressed="${!!(S.recheck && S.semantic)}" aria-label="Re-check the top matches" ${S.semantic ? "" : "disabled"}><span></span></button></div>` : ""}
+    <div class="row"><div style="flex:1 1 240px"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span style="font-weight:500">Search the internet too</span>
+          <span class="pill" style="${searchOn ? "background:#DDF2EE;color:#0B5F54" : "background:#EDF1F5;color:#556779"}">${onlineSource ? "on: it is the paper source" : searchOn ? "On" : "Off"}</span></div>
+        <div class="muted">Finds papers you do not have yet on OpenAlex, Semantic Scholar and arXiv, and rates them with your own. Only short search phrases are sent${S.ai.on ? " (written by the AI from your draft)" : ""}. ${searchKeys}</div></div>
+      <button class="switch" data-act="search" aria-pressed="${searchOn}" aria-label="Search the internet too" ${onlineSource ? "disabled" : ""}><span></span></button></div>
+    <div class="row" style="padding-bottom:0"><div style="flex:1 1 240px"><div style="display:flex;align-items:center;gap:8px"><span style="font-weight:500">AI assist</span>
+          <span class="pill" style="${S.ai.on ? "background:#DDF2EE;color:#0B5F54" : "background:#EDF1F5;color:#556779"}">${S.ai.on ? "On" : S.ai.configured ? "Off" : "Not set up"}</span></div>
+        <div class="muted">${rated}</div>${aiState}</div>
+      <div style="display:flex;align-items:center;gap:10px"><button class="cf-btn" data-act="ai">${ICON.sliders} Settings</button>
+        <button class="switch" data-act="ai-toggle" aria-pressed="${!!S.ai.on}" aria-label="AI assist on or off" title="${S.ai.configured ? (S.ai.on ? "Turn AI assist off (settings are kept)" : "Turn AI assist on") : "Open Settings to connect a model first"}"><span></span></button></div></div>`);
+
+  const ready = !!(S.draft && S.papers), missing = (S.draft ? 0 : 1) + (S.papers ? 0 : 1);
+  const checks = [
+    { key: "draft", ok: !!S.draft, label: S.draft ? "Draft added" : "Add your draft" },
+    { key: "papers", ok: !!S.papers, label: !S.papers ? "Load your papers" : S.papers.count == null ? S.papers.label + " ready" : `Papers loaded (${S.papers.count})` },
+    { key: "options", ok: true, label: plural(S.figs, "figure") + " per section" + (searchOn ? ", internet search" : "") + (S.semantic && S.local_model ? ", local model on" : "") + (S.ai.on ? ", AI assist on" : "") }
+  ];
+  const html = `<div><h2 style="font-size:18px;font-weight:600">${ready ? "Ready to run" : "Almost there"}</h2>
+      <div class="muted">${ready ? "Everything is in place." : missing === 2 ? "Add the two missing pieces below." : "Add the missing piece below."}</div></div>
+    <ul style="list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px">
+      ${checks.map((c) => `<li style="display:flex;align-items:center;gap:10px">${c.ok
+        ? `<span class="${ui.wasOk[c.key] ? "" : "pop"}" style="width:24px;height:24px;border-radius:999px;background:${ACCENT};color:#FFFFFF;display:flex;align-items:center;justify-content:center;flex:none">${ICON.check(14, 3)}</span>`
+        : `<span style="width:20px;height:20px;border-radius:999px;border:2px dashed #9FB2C6;flex:none;margin:2px"></span>`}
+        <span style="font-size:14px;color:${c.ok ? "#12263A" : "#556779"}">${esc(c.label)}</span></li>`).join("")}</ul>
+    ${ready && !stopping
+      ? `<button class="cf-primary" data-act="run" style="min-height:52px;border-radius:12px;font-size:16px;gap:10px;box-shadow:0 4px 12px rgba(14,124,110,.2)">${ICON.play(18)} Run CiteFilter</button>`
+      : `<button disabled style="min-height:52px;border:0;border-radius:12px;background:#DCE3EA;color:#556779;font-size:16px;font-weight:600;cursor:not-allowed;display:flex;align-items:center;justify-content:center;gap:10px">${ICON.play(18)} ${stopping ? "Stopping the last run…" : "Run CiteFilter"}</button>`}
+    ${S.ai.on && check.state === "failed" ? `<div style="display:flex;gap:8px;align-items:flex-start;padding:10px 12px;border-radius:10px;background:#FBE6DA;font-size:13px;color:#8F3A0E">${ICON.warn}<span>AI assist is not answering. You can still run: papers will be rated without it${S.semantic && S.local_model ? ", using the local model" : ""}.</span></div>` : ""}
+    <div style="display:flex;gap:10px;align-items:flex-start;padding:12px;border-radius:10px;background:#F6F9FB;font-size:13px;color:#3E5163">
+      ${ICON.pad(18, 'style="flex:none;margin-top:1px"')}<span>While it runs you can watch your papers move through the filter, or play Citation Catch.</span></div>`;
+  put("ready-card", html);
+  checks.forEach((c) => { ui.wasOk[c.key] = c.ok; });
+  wireDrop();
+  const rp = $("run-project"), ri = $("run-include");
+  if (rp && !rp.dataset.wired) { rp.dataset.wired = "1"; rp.addEventListener("change", (e) => api("options", { project: e.target.value })); }
+  if (ri && !ri.dataset.wired) { ri.dataset.wired = "1"; ri.addEventListener("change", (e) => api("options", { include_added: e.target.checked })); }
+  if ((stopping || check.state === "checking") && !ui.stopPoll) ui.stopPoll = setTimeout(() => { ui.stopPoll = null; api("state", {}, true); }, 500);
+}
+
+function wireDrop() {
+  const zone = $("drop-draft");
+  if (!zone || zone.dataset.wired) return;
+  zone.dataset.wired = "1";
+  zone.addEventListener("dragover", (e) => { e.preventDefault(); zone.classList.add("over"); });
+  zone.addEventListener("dragleave", () => zone.classList.remove("over"));
+  zone.addEventListener("drop", async (e) => {
+    e.preventDefault(); zone.classList.remove("over");
+    const file = e.dataTransfer.files && e.dataTransfer.files[0];
+    if (!file) return;
+    ui.error = "";
+    try {
+      const reply = await fetch("/api/drop_draft", { method: "POST", headers: { "X-CiteFilter-Token": TOKEN, "X-File-Name": encodeURIComponent(file.name) }, body: file });
+      const data = await reply.json();
+      if (data.error) ui.error = data.error;
+      absorb(data);
+    } catch (err) { died(); }
+  });
+}
+
+async function pickDraft() {
+  if (ui.busy) return;
+  ui.busy = "draft"; ui.error = ""; renderSetup();
+  await api("pick_draft");
+  ui.busy = ""; renderSetup();
+}
+
+function libRunLine() {
+  const L = S.library || { count: 0, projects: [] };
+  if (!L.count) return `<span>Paste a DOI or a link, or add PDF files. They are kept in My Library on this computer.</span>`;
+  const usingLib = S.papers && S.papers.source === "library";
+  const projects = L.projects || [];
+  const select = projects.length ? `<select id="run-project" aria-label="Which papers from My Library" style="min-height:34px;border:1px solid #C3CFDB;border-radius:8px;padding:0 8px;font:inherit;font-size:13px;max-width:220px">
+      <option value="">All ${L.count} papers</option>${projects.map((x) => `<option value="${esc(x.name)}" ${x.name === L.project ? "selected" : ""}>${esc(x.name)} (${x.count})</option>`).join("")}</select>` : `<span>${plural(L.count, "paper")}</span>`;
+  return `<span style="display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap">${usingLib ? "Using" : `<label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" id="run-include" ${L.include ? "checked" : ""} style="accent-color:${ACCENT}"> Also rate</label>`} ${select} ${usingLib ? "" : "from My Library"}</span>`;
+}
+
+async function pickPapers() {
+  if (ui.busy) return;
+  if (ui.source === "online" || ui.source === "library") { ui.error = ""; return api("set_papers", { source: ui.source }); }
+  ui.busy = "papers"; ui.error = ""; renderSetup();
+  const data = await api("pick_papers", { source: ui.source });
+  ui.busy = ""; renderSetup();
+  if (data.collections) chooseCollection(data.collections);
+}
+
+function chooseCollection(list) {
+  modal(`<div><h2 style="font-size:18px;font-weight:600">Which papers should CiteFilter read?</h2>
+      <div class="muted">Your Zotero library and its collections</div></div>
+    <div class="col" style="gap:8px">${list.map((c, i) => `<button class="pick" data-act="collection" data-i="${i}">${esc(c.name)}</button>`).join("")}</div>
+    <div style="display:flex;justify-content:flex-end"><button class="cf-btn" data-act="close-modal">Cancel</button></div>`);
+  ui.collections = list;
+}
+
+async function aiSettings() {
+  const data = await api("ai_get");
+  const f = data.ai_form || { url: "", model: "", key: "" };
+  modal(`<div><h2 style="font-size:18px;font-weight:600">AI assist</h2>
+      <div class="muted">Optional. Any OpenAI-style endpoint, for example a local model in Ollama. Excerpts of your draft, abstracts and captions are sent to it. To pause it without losing these settings, use the switch next to Settings. Leave both boxes empty to remove it.</div></div>
+    <label>Endpoint URL, for example http://localhost:11434/v1 (Ollama) or https://api.anthropic.com/v1 (Claude)<input type="text" id="ai-url" value="${esc(f.url)}" spellcheck="false"></label>
+    <label>Model name, exactly as the service lists it, for example llama3 or claude-opus-5-5<input type="text" id="ai-model" value="${esc(f.model)}" spellcheck="false"></label>
+    <label>API key (not needed for a local model)<input type="password" id="ai-key" value="${esc(f.key)}"></label>
+    <label style="flex-direction:row;align-items:center;gap:8px;color:#12263A;font-size:14px"><input type="checkbox" id="ai-save"> Remember these settings on this computer</label>
+    <div id="ai-error" class="muted" style="color:#8F3A0E;overflow-wrap:anywhere"></div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap"><button class="cf-btn" data-act="ai-test" style="margin-right:auto">Test connection</button>
+      <button class="cf-btn" data-act="close-modal">Cancel</button>
+      <button class="cf-primary" data-act="ai-save" style="min-height:40px;padding:0 16px;border-radius:10px;font-size:14px">Save</button></div>`);
+}
+
+// ---------- papers added by link or PDF ----------
+function addedListHtml(list) {
+  if (!list.length) return `<div class="muted" style="padding:6px 0">None yet.</div>`;
+  return list.map((p, i) => `<div class="added-row">
+      <div style="flex:1;min-width:0"><div style="font-weight:500;overflow-wrap:anywhere">${p.link ? `<button class="linkbtn" data-act="open-link" data-url="${esc(p.link)}" style="font-size:14px;font-weight:500;text-align:left;color:#12263A">${esc(p.title)}</button>` : esc(p.title)}</div>
+        <div class="muted">${esc(p.authors || "Unknown authors")}${p.more ? " et al." : ""} · ${esc(p.year || "n.d.")}</div></div>
+      <span class="tagpdf" style="${p.pdf ? "background:#DDF2EE;color:#0B5F54" : "background:#EDF1F5;color:#556779"}" title="${p.pdf ? "The PDF is in My Library: figures can come from it" : "Details and abstract only: add the PDF file for figures"}">${p.pdf ? "PDF" : "no PDF"}</span></div>`).join("");
+}
+
+function addedResultHtml(results) {
+  return (results || []).map(([link, ok, message]) => `<div style="display:flex;gap:8px;align-items:flex-start;font-size:13px;color:${ok ? "#0B5F54" : "#8F3A0E"};overflow-wrap:anywhere">
+      <span style="flex:none;font-weight:700">${ok ? "✓" : "!"}</span><span><span class="mono" style="color:#556779">${esc(link.length > 70 ? link.slice(0, 67) + "…" : link)}</span><br>${esc(message)}</span></div>`).join("");
+}
+
+function projectOptions(selected, none) {
+  return `<option value="">${none}</option>` + ((S.library && S.library.projects) || []).map((x) => `<option value="${esc(x.name)}" ${x.name === selected ? "selected" : ""}>${esc(x.name)}</option>`).join("");
+}
+
+async function addedPapers(project) {
+  const data = await api("added_list", {}, true);
+  const list = data.added_list || [];
+  const a = S.library || {};
+  ui.addProject = project !== undefined ? project : (ui.stage === "library" && ui.lib.view.startsWith("p:") ? ui.lib.view.slice(2) : "");
+  modal(`<div><h2 style="font-size:18px;font-weight:600">Add papers to My Library</h2>
+      <div class="muted">Paste DOIs, arXiv links, or links to a paper's web page or PDF, one per line. CiteFilter looks up each paper and downloads its PDF when a free, legal copy exists.</div></div>
+    <label class="field">Put them in project<select id="add-project">${projectOptions(ui.addProject, "No project")}</select></label>
+    <textarea id="links" spellcheck="false" placeholder="10.1016/j.mtcomm.2026.116496&#10;https://arxiv.org/abs/2407.05851&#10;https://www.nature.com/articles/..."></textarea>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+      <button class="cf-primary" data-act="add-links" style="min-height:40px;padding:0 16px;border-radius:10px;font-size:14px">Add links</button>
+      <button class="cf-btn" data-act="pick-pdfs">Add PDF files…</button>
+      <span class="muted">or drop PDF files on this box</span></div>
+    <div id="added-result" class="col" style="gap:8px"></div>
+    <div><div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap"><h3 style="font-size:15px;font-weight:600">Newest in My Library (<span id="added-count">${a.count || 0}</span> in all)</h3>
+        <button class="linkbtn" data-act="open-added">Open folder</button></div>
+      <div id="added-list" style="max-height:240px;overflow:auto">${addedListHtml(list)}</div></div>
+    <div style="font-size:12px;color:#556779;padding:10px 12px;border-radius:10px;background:#F6F9FB">Stored on this computer, not inside CiteFilter: <span class="mono" style="overflow-wrap:anywhere">${esc(a.folder || "")}</span>. The list and the PDFs stay there when CiteFilter is updated or uninstalled. Edit, tag, sort into projects or remove papers in the My Library tab.</div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap">
+      ${ui.stage === "library" ? "" : `<button class="cf-btn" data-act="use-added" style="margin-right:auto">Use My Library for this run</button>`}
+      <button class="cf-primary" data-act="added-done" style="min-height:40px;padding:0 16px;border-radius:10px;font-size:14px">Done</button></div>`, true);
+  $("add-project").addEventListener("change", (e) => { ui.addProject = e.target.value; });
+  const box = document.querySelector(".modal");
+  box.addEventListener("dragover", (e) => { e.preventDefault(); box.style.outline = `2px dashed ${ACCENT}`; });
+  box.addEventListener("dragleave", (e) => { if (e.target === box) box.style.outline = ""; });
+  box.addEventListener("drop", async (e) => {
+    e.preventDefault(); box.style.outline = "";
+    const files = Array.from(e.dataTransfer.files || []);
+    for (const file of files) {
+      $("added-result").innerHTML = `<div class="muted">Adding ${esc(file.name)}…</div>`;
+      try {
+        const reply = await fetch("/api/drop_pdf", { method: "POST", headers: { "X-CiteFilter-Token": TOKEN, "X-File-Name": encodeURIComponent(file.name), "X-Project": encodeURIComponent(ui.addProject || "") }, body: file });
+        const out = await reply.json();
+        absorb(out);
+        showAdded(out.added_result || [[file.name, false, out.error || "It could not be added."]], out.added_list);
+      } catch (err) { return died(); }
+    }
+  });
+}
+
+function showAdded(results, list) {
+  if (!$("added-result")) return;
+  if (results) $("added-result").innerHTML = addedResultHtml(results);
+  if (list) { $("added-list").innerHTML = addedListHtml(list); $("added-count").textContent = (S.library && S.library.count) || list.length; }
+}
+
+function searchKeysModal() {
+  const k = S.search_keys || {};
+  modal(`<div><h2 style="font-size:18px;font-weight:600">Search keys</h2>
+      <div class="muted">Optional, and free. Without a key OpenAlex allows about 100 searches a day for everyone on your network (one run makes up to 8), and Semantic Scholar often refuses searches. The search works with whichever services answer.</div></div>
+    <label>OpenAlex key, from openalex.org/settings/api<input type="password" id="key-openalex" placeholder="${k.OPENALEX_API_KEY ? "saved: type a new one to replace it" : ""}"></label>
+    <label>Semantic Scholar key, from semanticscholar.org/product/api<input type="password" id="key-s2" placeholder="${k.S2_API_KEY ? "saved: type a new one to replace it" : ""}"></label>
+    <div class="muted">Kept on this computer only, in CiteFilter's settings folder. Leave a box empty to keep the saved key.</div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap">
+      <button class="cf-btn" data-act="keys-clear" style="margin-right:auto">Forget both keys</button>
+      <button class="cf-btn" data-act="close-modal">Cancel</button>
+      <button class="cf-primary" data-act="keys-save" style="min-height:40px;padding:0 16px;border-radius:10px;font-size:14px">Save</button></div>`);
+}
+
+function modal(html, wide) {
+  $("modal-root").innerHTML = `<div class="overlay" data-act="overlay"><div class="modal${wide ? " wide" : ""}" role="dialog" aria-modal="true">${html}</div></div>`;
+}
+function closeModal() { if (!ui.dead) $("modal-root").innerHTML = ""; }
+
+// ---------- My Library ----------
+ui.lib = { items: [], q: "", view: "all", sort: "added", has: "any", sel: new Set(), loaded: false, jobState: "" };
+
+function toast(text) {
+  const t = document.createElement("div");
+  t.className = "toast"; t.setAttribute("role", "status"); t.textContent = text;
+  document.body.appendChild(t);
+  setTimeout(() => t.remove(), 2200);
+}
+
+async function copyText(text, what) {
+  try { await navigator.clipboard.writeText(text); toast(`${what} copied`); }
+  catch (err) { modal(`<h2 style="font-size:18px;font-weight:600">${esc(what)}</h2><textarea readonly style="min-height:140px">${esc(text)}</textarea>
+    <div style="display:flex;justify-content:flex-end"><button class="cf-btn" data-act="close-modal">Close</button></div>`); }
+}
+
+function enterLibrary() {
+  if (game.playing) pauseGame();
+  stopTicker(); stopGameTimer();
+  ui.stage = "library"; ui.lastHtml = {};
+  const L = S.library || {};
+  $("main").innerHTML = `<div class="col" style="gap:16px">
+    <section class="card" style="display:flex;gap:16px;align-items:center;flex-wrap:wrap;padding:20px 22px">
+      <span class="tile-icon" style="background:#E3F2EF;color:#0E7C6E">${ICON.books}</span>
+      <div style="flex:1 1 280px;min-width:0"><h2 style="font-size:22px;font-weight:700">My Library</h2>
+        <div class="muted" id="lib-where">Kept on this computer in <span class="mono" style="overflow-wrap:anywhere">${esc(L.folder || "")}</span></div></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="cf-primary" data-act="lib-add" style="min-height:42px;padding:0 16px;border-radius:10px;font-size:14px">${ICON.plus} Add papers</button>
+        <button class="cf-btn" data-act="lib-import">Import…</button>
+        <button class="cf-btn" data-act="lib-backup">Back up</button>
+        <button class="cf-btn" data-act="lib-folder">Open folder</button></div>
+    </section>
+    <div id="lib-job"></div>
+    <div id="error-slot"></div>
+    <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start">
+      <aside class="card lib-side" id="lib-side"></aside>
+      <section class="card col" style="flex:1 1 520px;min-width:0;gap:12px;padding:18px 20px">
+        <div class="lib-tools">
+          <input type="search" id="lib-q" placeholder="Search titles, authors, tags, notes" aria-label="Search My Library" value="${esc(ui.lib.q)}">
+          <select id="lib-has" aria-label="Show"><option value="any">All papers</option><option value="pdf">With PDF</option><option value="nopdf">Without PDF</option><option value="unread">Unread</option></select>
+          <select id="lib-sort" aria-label="Sort by"><option value="added">Newest added</option><option value="year">Year, newest</option><option value="title">Title A–Z</option><option value="author">First author A–Z</option></select>
+        </div>
+        <div id="lib-head"></div>
+        <div id="lib-bulk"></div>
+        <div id="lib-list"></div>
+      </section>
+    </div></div>`;
+  $("lib-has").value = ui.lib.has; $("lib-sort").value = ui.lib.sort;
+  $("lib-q").addEventListener("input", (e) => { ui.lib.q = e.target.value; renderLibList(); });
+  $("lib-has").addEventListener("change", (e) => { ui.lib.has = e.target.value; renderLibList(); });
+  $("lib-sort").addEventListener("change", (e) => { ui.lib.sort = e.target.value; renderLibList(); });
+  $("lib-list").addEventListener("change", (e) => {
+    const box = e.target.closest("[data-sel]");
+    if (!box) return;
+    const id = Number(box.dataset.sel);
+    if (box.checked) ui.lib.sel.add(id); else ui.lib.sel.delete(id);
+    renderLibBulk();
+  });
+  renderHeader();
+  renderLibJob();
+  renderLibList();
+  libLoad();
+  window.scrollTo(0, 0);
+}
+
+function leaveLibrary() {
+  const status = S.run.status;
+  if (status === "running") return enterRunning();
+  if (status === "done") return enterDone();
+  return enterSetup();
+}
+
+async function libLoad() {
+  const data = await api("lib_items", {}, true);
+  if (data.library_items) { ui.lib.items = data.library_items; ui.lib.loaded = true; }
+  const ids = new Set(ui.lib.items.map((p) => p.id));
+  ui.lib.sel = new Set([...ui.lib.sel].filter((id) => ids.has(id)));
+  if (ui.stage === "library") renderLibList();
+}
+
+function libSynced() {  // fresh state from the app while the library page is open
+  renderHeader();
+  renderLibJob();
+  const job = (S.library && S.library.job) || {};
+  if (ui.lib.jobState === "running" && job.state !== "running") libLoad();
+  ui.lib.jobState = job.state;
+  if (job.state === "running" && !ui.lib.poll) ui.lib.poll = setTimeout(() => { ui.lib.poll = null; api("state", {}, true); }, 700);
+  if (ui.stage === "library") renderLibSide();
+}
+
+function renderLibJob() {
+  const job = (S.library && S.library.job) || { state: "idle" };
+  const box = $("lib-job");
+  if (!box) return;
+  if (job.state === "idle" || !job.state) { box.innerHTML = ""; return; }
+  const pct = job.total ? Math.round(100 * job.done / job.total) : 0;
+  const what = job.kind === "folder" ? `PDFs from ${esc(job.name)}` : esc(job.name);
+  const counts = `${job.added || 0} added · ${job.updated || 0} already there or filled in${job.failed ? ` · ${job.failed} could not be read` : ""}`;
+  const head = job.state === "running" ? `Importing ${what}… ${job.total ? `${job.done} of ${job.total}` : ""}`
+    : job.state === "done" ? `Imported ${what}` : job.state === "stopped" ? `Import of ${what} stopped` : `Import of ${what} failed`;
+  const msgs = (job.messages || []).map(([ok, m]) => `<div style="color:${ok ? "#3E5163" : "#8F3A0E"};overflow-wrap:anywhere">${ok ? "✓" : "!"} ${esc(m)}</div>`).join("");
+  box.innerHTML = `<section class="card col" style="gap:8px;padding:16px 20px;border-color:${job.state === "error" ? "#F0C4A8" : "#CFE3DF"}">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><strong style="overflow-wrap:anywhere">${head}</strong>
+      ${job.state === "running" ? `<button class="cf-btn" data-act="lib-import-stop" style="min-height:34px">Stop</button>` : `<button class="cf-btn icon" data-act="lib-job-clear" aria-label="Close" style="min-height:32px;width:32px">${ICON.x}</button>`}</div>
+    ${job.state === "running" ? `<div style="height:8px;border-radius:999px;background:#E3E9EF;overflow:hidden"><div style="height:100%;width:${pct}%;background:${ACCENT};transition:width .3s ease"></div></div>` : ""}
+    ${job.state === "error" ? `<div style="color:#8F3A0E">${esc(job.error)}</div>` : `<div class="muted">${counts}</div>`}
+    ${msgs ? `<div class="col" style="gap:2px;font-size:12px">${msgs}</div>` : ""}</section>`;
+}
+
+function libFiltered() {
+  const L = ui.lib, words = L.q.toLowerCase().split(/\s+/).filter(Boolean);
+  let list = L.items.filter((p) => {
+    if (L.view === "unread" && p.read) return false;
+    if (L.view === "none" && p.projects.length) return false;
+    if (L.view.startsWith("p:") && !p.projects.includes(L.view.slice(2))) return false;
+    if (L.has === "pdf" && !p.has_pdf) return false;
+    if (L.has === "nopdf" && p.has_pdf) return false;
+    if (L.has === "unread" && p.read) return false;
+    if (!words.length) return true;
+    const hay = [p.title, p.authors.join(" "), p.year, p.journal, p.doi, p.tags.join(" "), p.notes, p.projects.join(" ")].join(" ").toLowerCase();
+    return words.every((w) => hay.includes(w));
+  });
+  const by = { year: (a, b) => (b.year || "").localeCompare(a.year || "") || b.added - a.added,
+    title: (a, b) => a.title.localeCompare(b.title), author: (a, b) => (a.authors[0] || "~").localeCompare(b.authors[0] || "~"),
+    added: (a, b) => b.added - a.added }[L.sort];
+  return list.sort(by);
+}
+
+function renderLibSide() {
+  const L = ui.lib, items = L.items, projects = (S.library && S.library.projects) || [];
+  const view = (id, label, n) => `<button class="lib-view" data-act="lib-view" data-view="${esc(id)}" aria-current="${L.view === id}"><span>${esc(label)}</span><span class="n">${n}</span></button>`;
+  const html = view("all", "All papers", (S.library && S.library.count) || items.length) +
+    view("unread", "Unread", items.filter((p) => !p.read).length) +
+    view("none", "Not in a project", items.filter((p) => !p.projects.length).length) +
+    `<div style="display:flex;justify-content:space-between;align-items:center"><h3>Projects</h3><button class="linkbtn" data-act="lib-new-project" style="margin:14px 8px 6px">+ New</button></div>` +
+    (projects.length ? projects.map((x) => view("p:" + x.name, x.name, x.count)).join("") : `<div class="muted" style="padding:0 10px">One per article, for example. A paper can be in several.</div>`);
+  setHtml("lib-side", html);
+}
+
+function renderLibList() {
+  if (ui.stage !== "library") return;
+  renderLibSide();
+  const L = ui.lib, list = libFiltered();
+  const total = (S.library && S.library.count) || 0;
+  const project = L.view.startsWith("p:") ? L.view.slice(2) : "";
+  const title = L.view === "all" ? "All papers" : L.view === "unread" ? "Unread" : L.view === "none" ? "Not in a project" : project;
+  setHtml("lib-head", `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+      <div style="display:flex;align-items:center;gap:10px;min-width:0"><label style="display:flex;align-items:center;gap:8px;cursor:pointer"><input type="checkbox" id="lib-all" ${list.length && list.every((p) => L.sel.has(p.id)) ? "checked" : ""} style="width:16px;height:16px;accent-color:${ACCENT}" aria-label="Select all shown"></label>
+        <h3 style="font-size:17px;font-weight:600;overflow-wrap:anywhere">${esc(title)}</h3><span class="muted">${list.length === total || !L.loaded ? plural(list.length, "paper") : `${list.length} shown`}</span></div>
+      ${project ? `<div style="display:flex;gap:12px"><button class="linkbtn" data-act="lib-rename-project">Rename</button><button class="linkbtn" data-act="lib-delete-project" style="color:#8F3A0E">Delete project</button></div>` : ""}</div>`);
+  const all = $("lib-all");
+  if (all) all.onchange = (e) => { list.forEach((p) => e.target.checked ? L.sel.add(p.id) : L.sel.delete(p.id)); renderLibList(); };
+  let body;
+  if (!L.loaded) body = `<div class="muted" style="padding:20px 4px">Opening your library…</div>`;
+  else if (!total) body = `<div class="col" style="align-items:center;text-align:center;gap:10px;padding:36px 12px">
+      <span class="tile-icon" style="width:56px;height:56px">${ICON.books}</span>
+      <h3 style="font-size:18px;font-weight:600">Your library is empty</h3>
+      <div class="muted" style="max-width:440px">Add papers by DOI, link or PDF, or import a BibTeX, RIS or Zotero CSV file, or a whole folder of PDFs. Everything stays on this computer.</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center"><button class="cf-primary" data-act="lib-add" style="min-height:42px;padding:0 16px;border-radius:10px;font-size:14px">${ICON.plus} Add papers</button><button class="cf-btn" data-act="lib-import">Import…</button></div></div>`;
+  else if (!list.length) body = `<div class="muted" style="padding:20px 4px">No paper here matches. ${L.q ? `<button class="linkbtn" data-act="lib-clear-search">Clear the search</button>` : ""}</div>`;
+  else body = list.slice(0, 600).map((p) => {
+    const who = p.authors.length ? p.authors[0].split(",")[0] + (p.authors.length > 2 ? " et al." : p.authors.length === 2 ? " & " + p.authors[1].split(",")[0] : "") : "Unknown authors";
+    return `<div class="lib-row${p.read ? " read" : ""}">
+      <input type="checkbox" data-sel="${p.id}" ${L.sel.has(p.id) ? "checked" : ""} aria-label="Select ${esc(p.title)}">
+      <button class="dot${p.read ? "" : " on"}" data-act="lib-read" data-id="${p.id}" title="${p.read ? "Read: mark as unread" : "Unread: mark as read"}" aria-label="${p.read ? "Mark as unread" : "Mark as read"}" style="padding:0;cursor:pointer;background-clip:padding-box"></button>
+      <div style="flex:1;min-width:0">
+        <button class="lib-title" data-act="lib-open" data-id="${p.id}">${esc(p.title)}</button>
+        <div class="muted" style="overflow-wrap:anywhere">${esc(who)} · ${esc(p.year || "n.d.")}${p.journal ? " · " + esc(p.journal) : ""}</div>
+        ${p.projects.length || p.tags.length || p.notes ? `<div class="lib-chips">${p.projects.map((x) => `<span class="chip-p">${esc(x)}</span>`).join("")}${p.tags.map((t) => `<span class="chip-t">#${esc(t)}</span>`).join("")}${p.notes ? `<span class="chip-t" title="${esc(p.notes)}">note</span>` : ""}</div>` : ""}
+      </div>
+      <div style="display:flex;gap:6px;align-items:center;flex:none">
+        ${p.has_pdf ? `<button class="cf-btn" data-act="lib-pdf" data-id="${p.id}" style="min-height:32px;font-size:13px">${ICON.doc(15)} PDF</button>` : `<span class="tagpdf" style="background:#EDF1F5;color:#556779" title="No PDF on this computer: open the paper to attach one">no PDF</span>`}
+        ${p.link ? `<button class="cf-btn icon" data-act="open-link" data-url="${esc(p.link)}" title="Open the paper's page" aria-label="Open the paper's page" style="min-height:32px;width:32px"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"></path></svg></button>` : ""}
+      </div></div>`;
+  }).join("") + (list.length > 600 ? `<div class="muted" style="padding:12px 4px">Showing the first 600. Search to narrow it down.</div>` : "");
+  setHtml("lib-list", body);
+  renderLibBulk();
+}
+
+function renderLibBulk() {
+  const L = ui.lib, n = L.sel.size, box = $("lib-bulk");
+  if (!box) return;
+  if (!n) { box.innerHTML = ""; return; }
+  const project = L.view.startsWith("p:") ? L.view.slice(2) : "";
+  box.innerHTML = `<div class="lib-bulk rise"><strong>${n} selected</strong>
+    <select id="bulk-project" aria-label="Add the selected papers to a project">${projectOptions("", "Add to project…")}<option value="__new">New project…</option></select>
+    ${project ? `<button class="cf-btn" data-act="lib-bulk" data-do="remove_project">Take out of ${esc(project)}</button>` : ""}
+    <button class="cf-btn" data-act="lib-bulk" data-do="read">Mark read</button>
+    <button class="cf-btn" data-act="lib-bulk" data-do="unread">Mark unread</button>
+    <button class="cf-btn" data-act="lib-export">Export BibTeX</button>
+    <button class="cf-btn" data-act="lib-remove-many" style="color:#8F3A0E">Remove</button>
+    <button class="linkbtn" data-act="lib-sel-clear" style="color:#BFD0E0;margin-left:auto">Clear selection</button></div>`;
+  $("bulk-project").addEventListener("change", async (e) => {
+    const value = e.target.value;
+    if (!value) return;
+    if (value === "__new") return newProjectModal([...L.sel]);
+    await libBulk("add_project", value);
+    toast(`Added to ${value}`);
+  });
+}
+
+async function libBulk(action, project) {
+  const data = await api("lib_bulk", { ids: [...ui.lib.sel], action, project: project || "" }, true);
+  if (data.error) return libError(data.error);
+  ui.lib.items = data.library_items || ui.lib.items;
+  if (action === "remove") ui.lib.sel.clear();
+  renderLibList();
+}
+
+function libError(text) {
+  if (document.querySelector(".modal") && $("lib-modal-error")) { $("lib-modal-error").textContent = text; return; }
+  const slot = $("error-slot");
+  if (slot) slot.innerHTML = `<div class="banner" role="alert" style="margin:0">${ICON.warn}<div style="flex:1;overflow-wrap:anywhere">${esc(text)}</div><button class="cf-btn icon" data-act="dismiss" aria-label="Dismiss" style="background:transparent;border-color:#E0B093;color:#8F3A0E;min-height:32px;width:32px">${ICON.x}</button></div>`;
+}
+
+function newProjectModal(ids) {
+  ui.lib.pendingIds = ids || [];
+  modal(`<h2 style="font-size:18px;font-weight:600">New project</h2>
+    <div class="muted">${ids && ids.length ? `The ${plural(ids.length, "selected paper")} will be put in it.` : "For example one per article you are writing. A paper can be in several projects."}</div>
+    <label class="field">Name<input type="text" id="project-name" maxlength="80" autocomplete="off"></label>
+    <div id="lib-modal-error" style="color:#8F3A0E;font-size:13px"></div>
+    <div style="display:flex;justify-content:flex-end;gap:8px"><button class="cf-btn" data-act="close-modal">Cancel</button>
+      <button class="cf-primary" data-act="lib-create-project" style="min-height:40px;padding:0 16px;border-radius:10px;font-size:14px">Create</button></div>`);
+  $("project-name").focus();
+  $("project-name").addEventListener("keydown", (e) => { if (e.key === "Enter") document.querySelector('[data-act="lib-create-project"]').click(); });
+}
+
+function paperModal(p) {
+  const projects = (S.library && S.library.projects) || [];
+  const box = (label, id, value, wide) => `<label class="field" ${wide ? 'style="grid-column:1/-1"' : ""}>${label}<input type="text" id="${id}" value="${esc(value)}" autocomplete="off"></label>`;
+  ui.lib.editing = p.id;
+  modal(`<div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start"><h2 style="font-size:18px;font-weight:600">Paper details</h2>
+      <span class="tagpdf" style="${p.has_pdf ? "background:#DDF2EE;color:#0B5F54" : "background:#EDF1F5;color:#556779"}">${p.has_pdf ? "PDF on this computer" : "no PDF"}</span></div>
+    <div class="grid2">
+      ${box("Title", "ed-title", p.title, true)}
+      ${box("Authors (Last, First; Last, First)", "ed-authors", p.authors.join("; "), true)}
+      ${box("Year", "ed-year", p.year)}${box("Journal", "ed-journal", p.journal)}
+      ${box("DOI", "ed-doi", p.doi)}${box("Web page", "ed-url", p.url)}
+      ${box("Tags, separated by commas", "ed-tags", p.tags.join(", "), true)}
+    </div>
+    <div class="field">Projects<div style="display:flex;gap:8px 14px;flex-wrap:wrap;color:#12263A;font-size:14px">
+      ${projects.map((x) => `<label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" class="ed-proj" value="${esc(x.name)}" ${p.projects.includes(x.name) ? "checked" : ""} style="accent-color:${ACCENT}"> ${esc(x.name)}</label>`).join("")}
+      <input type="text" id="ed-newproj" placeholder="+ new project" style="min-height:32px;border:1px solid #C3CFDB;border-radius:8px;padding:0 10px;font:inherit;font-size:13px;width:160px"></div></div>
+    <label class="field">Notes<textarea id="ed-notes" style="font-family:inherit;font-size:14px;min-height:80px">${esc(p.notes)}</textarea></label>
+    <label class="field">Abstract<textarea id="ed-abstract" style="font-family:inherit;font-size:13px;min-height:90px">${esc(p.abstract)}</textarea></label>
+    <label style="display:flex;align-items:center;gap:8px;font-size:14px;color:#12263A;cursor:pointer"><input type="checkbox" id="ed-read" ${p.read ? "checked" : ""} style="accent-color:${ACCENT}"> I have read it</label>
+    <div class="muted">${p.via ? `Came from: ${esc(p.via)} · ` : ""}added ${new Date(p.added * 1000).toLocaleDateString()}${p.pdf ? ` · <span class="mono" style="overflow-wrap:anywhere">${esc(p.pdf)}</span>` : ""}</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      ${p.has_pdf ? `<button class="cf-btn" data-act="lib-pdf" data-id="${p.id}">Open PDF</button><button class="cf-btn" data-act="lib-show-pdf" data-id="${p.id}">Show in folder</button>` : ""}
+      <button class="cf-btn" data-act="lib-attach" data-id="${p.id}">${p.has_pdf ? "Replace PDF…" : "Attach PDF…"}</button>
+      ${p.link ? `<button class="cf-btn" data-act="open-link" data-url="${esc(p.link)}">Open web page</button>` : ""}
+      <button class="cf-btn" data-act="lib-cite" data-id="${p.id}" data-style="apa">Copy citation (APA)</button>
+      <button class="cf-btn" data-act="lib-cite" data-id="${p.id}" data-style="bibtex">Copy BibTeX</button></div>
+    <div id="lib-modal-error" style="color:#8F3A0E;font-size:13px"></div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;padding-top:6px;border-top:1px solid #E6ECF2">
+      <button class="cf-btn" data-act="lib-remove-one" data-id="${p.id}" style="margin-right:auto;color:#8F3A0E">Remove from library</button>
+      <button class="cf-btn" data-act="close-modal">Cancel</button>
+      <button class="cf-primary" data-act="lib-save" data-id="${p.id}" style="min-height:40px;padding:0 18px;border-radius:10px;font-size:14px">Save</button></div>`, true);
+}
+
+function confirmRemove(ids) {
+  ui.lib.pendingIds = ids;
+  const one = ids.length === 1 ? ui.lib.items.find((p) => p.id === ids[0]) : null;
+  modal(`<h2 style="font-size:18px;font-weight:600">Remove ${one ? "this paper" : plural(ids.length, "paper")} from My Library?</h2>
+    <div class="muted">${one ? `<strong style="color:#12263A">${esc(one.title)}</strong><br>` : ""}${one ? "Its" : "Their"} details, tags, notes and project places are removed from the list. PDF files stay on your computer, in the library's PDFs folder.</div>
+    <div style="display:flex;justify-content:flex-end;gap:8px"><button class="cf-btn" data-act="close-modal">Cancel</button>
+      <button class="cf-primary" data-act="lib-remove-yes" style="min-height:40px;padding:0 16px;border-radius:10px;font-size:14px;background:#B4531A">Remove</button></div>`);
+}
+
+function importModal() {
+  const project = ui.lib.view.startsWith("p:") ? ui.lib.view.slice(2) : "";
+  modal(`<h2 style="font-size:18px;font-weight:600">Import into My Library</h2>
+    <div class="muted">Papers already in the library are recognised by DOI or title and filled in, not doubled.</div>
+    <label class="field">Put them in project<select id="imp-project">${projectOptions(project, "No project")}</select></label>
+    <div class="col" style="gap:8px">
+      <button class="pick" data-act="lib-import-go" data-kind="file"><strong>A reference file</strong><br><span class="muted">BibTeX (.bib), RIS (.ris) or Zotero CSV (.csv), exported from Zotero, Mendeley, EndNote, JabRef or Google Scholar. PDFs named in the file are linked where they are.</span></button>
+      <button class="pick" data-act="lib-import-go" data-kind="folder"><strong>A folder of PDFs</strong><br><span class="muted">Each PDF is copied into the library and its details are read from the file and looked up on OpenAlex. About a second per PDF.</span></button></div>
+    <div style="display:flex;justify-content:flex-end"><button class="cf-btn" data-act="close-modal">Cancel</button></div>`);
+}
+
+async function libClick(act, el, e) {
+  const L = ui.lib, id = Number(el.dataset.id);
+  const item = () => L.items.find((p) => p.id === id);
+  if (act === "library") return enterLibrary();
+  if (act === "lib-back") return leaveLibrary();
+  if (act === "lib-add") return addedPapers();
+  if (act === "lib-import") return importModal();
+  if (act === "lib-import-go") {
+    const project = $("imp-project").value;
+    closeModal();
+    const data = await api("lib_import", { kind: el.dataset.kind, project }, true);
+    if (data.error) libError(data.error);
+    return api("state", {}, true);
+  }
+  if (act === "lib-import-stop") return api("lib_import_stop", {}, true);
+  if (act === "lib-job-clear") return api("lib_job_clear", {}, true);
+  if (act === "lib-folder") return api("open", { what: "library" }, true);
+  if (act === "lib-backup") {
+    el.disabled = true; el.textContent = "Backing up…";
+    const data = await api("lib_backup", {}, true);
+    el.disabled = false; el.textContent = "Back up";
+    return data.error ? libError(data.error) : toast("Backup saved: the folder is open");
+  }
+  if (act === "lib-view") { L.view = el.dataset.view; L.sel.clear(); return renderLibList(); }
+  if (act === "lib-clear-search") { L.q = ""; $("lib-q").value = ""; return renderLibList(); }
+  if (act === "lib-sel-clear") { L.sel.clear(); return renderLibList(); }
+  if (act === "lib-open") return item() && paperModal(item());
+  if (act === "lib-pdf") { const data = await api("lib_open_pdf", { id }, true); return data.error && libError(data.error); }
+  if (act === "lib-show-pdf") return api("lib_show_pdf", { id }, true);
+  if (act === "lib-read") {
+    const p = item(); if (!p) return;
+    const data = await api("lib_update", { id, changes: { read: !p.read } }, true);
+    if (data.library_items) { L.items = data.library_items; renderLibList(); }
+    return;
+  }
+  if (act === "lib-attach") {
+    const data = await api("lib_attach_pdf", { id }, true);
+    if (data.error) return libError(data.error);
+    if (data.library_items) { L.items = data.library_items; renderLibList(); const p = item(); if (p) paperModal(p); }
+    return;
+  }
+  if (act === "lib-cite") {
+    const data = await api("lib_cite", { id, style: el.dataset.style }, true);
+    return data.citation ? copyText(data.citation, el.dataset.style === "bibtex" ? "BibTeX" : "Citation") : libError(data.error || "It could not be copied.");
+  }
+  if (act === "lib-save") {
+    const projects = [...document.querySelectorAll(".ed-proj")].filter((x) => x.checked).map((x) => x.value);
+    const extra = $("ed-newproj").value.trim();
+    if (extra) projects.push(extra);
+    const changes = { title: $("ed-title").value, authors: $("ed-authors").value, year: $("ed-year").value, journal: $("ed-journal").value,
+      doi: $("ed-doi").value, url: $("ed-url").value, tags: $("ed-tags").value, notes: $("ed-notes").value, abstract: $("ed-abstract").value,
+      read: $("ed-read").checked, projects };
+    const data = await api("lib_update", { id, changes }, true);
+    if (data.error) return libError(data.error);
+    L.items = data.library_items || L.items; closeModal(); renderLibList(); return toast("Saved");
+  }
+  if (act === "lib-remove-one") return confirmRemove([id]);
+  if (act === "lib-remove-many") return confirmRemove([...L.sel]);
+  if (act === "lib-remove-yes") {
+    const ids = L.pendingIds || [];
+    closeModal();
+    const data = await api("lib_bulk", { ids, action: "remove" }, true);
+    if (data.error) return libError(data.error);
+    L.items = data.library_items || L.items; ids.forEach((x) => L.sel.delete(x)); renderLibList();
+    return toast(`${plural(ids.length, "paper")} removed`);
+  }
+  if (act === "lib-bulk") return libBulk(el.dataset.do, L.view.startsWith("p:") ? L.view.slice(2) : "");
+  if (act === "lib-export") { const data = await api("lib_export", { ids: [...L.sel] }, true); return data.error ? libError(data.error) : toast("BibTeX file saved: the folder is open"); }
+  if (act === "lib-new-project") return newProjectModal([]);
+  if (act === "lib-create-project") {
+    const name = $("project-name").value.trim();
+    const ids = L.pendingIds || [];
+    const data = ids.length ? await api("lib_bulk", { ids, action: "add_project", project: name }, true)
+      : await api("lib_project", { action: "create", name }, true);
+    if (data.error) return libError(data.error);
+    L.items = data.library_items || L.items; closeModal(); L.view = "p:" + name; L.sel.clear(); return renderLibList();
+  }
+  if (act === "lib-rename-project") {
+    const old = L.view.slice(2);
+    modal(`<h2 style="font-size:18px;font-weight:600">Rename project</h2>
+      <label class="field">New name<input type="text" id="project-new" value="${esc(old)}" maxlength="80"></label>
+      <div id="lib-modal-error" style="color:#8F3A0E;font-size:13px"></div>
+      <div style="display:flex;justify-content:flex-end;gap:8px"><button class="cf-btn" data-act="close-modal">Cancel</button>
+        <button class="cf-primary" data-act="lib-rename-yes" style="min-height:40px;padding:0 16px;border-radius:10px;font-size:14px">Rename</button></div>`);
+    return $("project-new").select();
+  }
+  if (act === "lib-rename-yes") {
+    const old = L.view.slice(2), name = $("project-new").value.trim();
+    const data = await api("lib_project", { action: "rename", name: old, new: name }, true);
+    if (data.error) return libError(data.error);
+    L.items = data.library_items || L.items; L.view = "p:" + name; closeModal(); return renderLibList();
+  }
+  if (act === "lib-delete-project") {
+    const name = L.view.slice(2);
+    modal(`<h2 style="font-size:18px;font-weight:600">Delete the project ${esc(name)}?</h2>
+      <div class="muted">Only the project goes. Its papers stay in My Library, and in any other project they belong to.</div>
+      <div style="display:flex;justify-content:flex-end;gap:8px"><button class="cf-btn" data-act="close-modal">Cancel</button>
+        <button class="cf-primary" data-act="lib-delete-yes" style="min-height:40px;padding:0 16px;border-radius:10px;font-size:14px;background:#B4531A">Delete project</button></div>`);
+    return;
+  }
+  if (act === "lib-delete-yes") {
+    const data = await api("lib_project", { action: "delete", name: L.view.slice(2) }, true);
+    if (data.error) return libError(data.error);
+    L.items = data.library_items || L.items; L.view = "all"; closeModal(); return renderLibList();
+  }
+}
+
+// ---------- running ----------
+function enterRunning() {
+  ui.stage = "running"; ui.tab = "watch"; ui.shown = 0; ui.marks = []; ui.logCount = 0; ui.stepKey = ""; ui.resultsReady = false; ui.finishing = false; ui.error = "";
+  resetGame();
+  const dots = [0, 3, 1, 4, 2, 5].map((n, i) => `<div class="cf-anim" style="position:absolute;left:317px;top:176px;width:10px;height:10px;border-radius:999px;background:#5FD3C2;animation:cf-out${n} 1.8s ease-out infinite;animation-delay:${(-0.3 * i).toFixed(1)}s"></div>`).join("");
+  const fly = [0, 1, 2, 3, 4].map((i) => `<div class="cf-anim" style="position:absolute;left:60px;top:96px;width:32px;height:42px;border-radius:4px;background:#FFFFFF;box-shadow:0 4px 10px rgba(0,0,0,.25);animation:cf-fly 2.4s ease-in infinite;animation-delay:${(-0.48 * i).toFixed(2)}s"></div>`).join("");
+  const bins = [0, 1, 2, 3, 4, 5].map((i) => `<div style="position:absolute;left:430px;top:${24 + i * 36}px;width:236px;display:flex;flex-direction:column;gap:4px">
+      <div style="display:flex;justify-content:space-between;gap:8px;font-size:12px;color:#DCE6F0"><span id="bin-name-${i}" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">&nbsp;</span><span id="bin-count-${i}" class="mono" style="color:#FFFFFF"></span></div>
+      <div style="height:6px;border-radius:999px;background:rgba(255,255,255,.14);overflow:hidden"><div id="bin-bar-${i}" style="height:100%;width:0%;background:#5FD3C2;border-radius:999px;transition:width .5s ease"></div></div></div>`).join("");
+  const slots = Array.from({ length: SLOT_COUNT }, (_, i) => `<button class="cf-paper" id="slot-${i}" data-slot="${i}" style="display:none;position:absolute;left:2%;top:-80px;width:30%;touch-action:manipulation;user-select:none;min-height:64px;padding:10px 12px;border-radius:10px;border:1.5px solid #C9D5E1;background:#FFFFFF;box-shadow:0 2px 6px rgba(18,38,58,.08);font-size:13px;line-height:1.35;color:#12263A;text-align:left;cursor:pointer;gap:8px;align-items:flex-start">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#556779" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;margin-top:1px"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"></path><path d="M14 3v5h5"></path></svg><span></span></button>`).join("");
+
+  $("main").innerHTML = `<div class="col" style="gap:16px">
+  <section class="card col" style="padding:20px 22px;gap:14px">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap">
+      <div style="min-width:0">
+        <div style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:${ACCENT};text-transform:uppercase;letter-spacing:.06em">
+          <span class="cf-anim" style="width:8px;height:8px;border-radius:999px;background:${ACCENT};animation:cf-blink 1.2s ease-in-out infinite"></span><span id="run-word">Running</span></div>
+        <h2 style="margin:2px 0 0;font-size:20px;font-weight:600;overflow-wrap:anywhere">Finding papers for ${esc(S.run.draft || "your draft")}</h2>
+      </div>
+      <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap">
+        <div id="run-time" class="mono" style="font-size:13px;color:#3E5163"></div>
+        <span id="run-action"></span>
+      </div>
+    </div>
+    <div class="col" style="gap:6px">
+      <div id="run-bar-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Run progress" style="height:12px;border-radius:999px;background:#E3E9EF;overflow:hidden">
+        <div id="run-bar" class="cf-anim" style="height:100%;width:0%;border-radius:999px;background-color:${ACCENT};background-image:repeating-linear-gradient(45deg,rgba(255,255,255,.2) 0 8px,rgba(255,255,255,0) 8px 16px);background-size:32px 100%;animation:cf-stripes .9s linear infinite;transition:width .2s linear"></div></div>
+      <div style="display:flex;justify-content:space-between;gap:12px;font-size:13px;color:#556779">
+        <span id="run-label" style="min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></span><span id="run-pct" style="font-weight:600;color:#12263A">0%</span></div>
+    </div>
+  </section>
+
+  <div style="display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start">
+    <section class="card" style="flex:1 1 250px;min-width:0;padding:18px 20px">
+      <h3 style="margin:0 0 10px;font-size:14px;font-weight:600;color:#556779;text-transform:uppercase;letter-spacing:.06em">Steps</h3>
+      <ol id="step-list" style="list-style:none;margin:0;padding:0;display:flex;flex-direction:column"></ol>
+    </section>
+
+    <section class="card col" style="flex:999 1 560px;min-width:0;padding:18px 20px;gap:16px">
+      <div class="seg" role="group" aria-label="While you wait" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+        <button id="tab-watch" data-act="tab" data-tab="watch" aria-pressed="true">${ICON.wave} Watch it work</button>
+        <button id="tab-play" data-act="tab" data-tab="play" aria-pressed="false">${ICON.pad(16)} Play Citation Catch</button>
+      </div>
+
+      <div id="pane-watch" class="col" style="gap:16px">
+        <div style="overflow-x:auto;border-radius:12px;background:#16304A">
+          <div style="position:relative;width:680px;height:250px;margin:0 auto">
+            <div style="position:absolute;left:32px;top:86px;width:56px;height:72px;border-radius:6px;background:#3A5A7C"></div>
+            <div style="position:absolute;left:28px;top:82px;width:56px;height:72px;border-radius:6px;background:#8FA9C4"></div>
+            <div style="position:absolute;left:24px;top:78px;width:56px;height:72px;border-radius:6px;background:#FFFFFF;display:flex;flex-direction:column;gap:5px;padding:10px 8px">
+              <span style="height:4px;border-radius:2px;background:#9FB2C6;width:80%"></span><span style="height:4px;border-radius:2px;background:#C9D5E1"></span>
+              <span style="height:4px;border-radius:2px;background:#C9D5E1"></span><span style="height:4px;border-radius:2px;background:#C9D5E1;width:60%"></span></div>
+            <div id="scene-read" style="position:absolute;left:14px;top:166px;width:100px;text-align:center;color:#FFFFFF;font-size:13px;font-weight:600"></div>
+            <div id="scene-read-word" style="position:absolute;left:14px;top:184px;width:100px;text-align:center;color:#A9BCD0;font-size:12px">papers read</div>
+            ${fly}
+            <div class="cf-anim" style="position:absolute;left:272px;top:52px;width:100px;height:100px;border-radius:999px;background:rgba(95,211,194,.22);animation:cf-pulse 1.8s ease-in-out infinite"></div>
+            <svg style="position:absolute;left:262px;top:54px" width="120" height="130" viewBox="0 0 120 130" fill="none" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M8 10H112L72 66V112L48 124V66Z" stroke="#FFFFFF" stroke-width="3" fill="rgba(255,255,255,.06)"></path><path d="M26 26H94M40 42H80M52 56H68" stroke="#5FD3C2" stroke-width="2.5" stroke-dasharray="4 5"></path></svg>
+            <div id="scene-caption" style="position:absolute;left:242px;top:196px;width:160px;text-align:center;color:#A9BCD0;font-size:12px"></div>
+            ${dots}
+            ${bins}
+          </div>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px">
+          <div class="stat"><b id="stat-read"></b><div class="muted" id="stat-read-word">Papers read</div></div>
+          <div class="stat"><b id="stat-matches"></b><div class="muted">Matches found</div></div>
+          <div class="stat"><b id="stat-figs"></b><div class="muted">Figures picked</div></div>
+        </div>
+        <div aria-live="polite" class="mono" style="background:#0F2236;border-radius:12px;padding:14px 16px;font-size:13px;color:#CFDCE8;display:flex;flex-direction:column;gap:4px;min-height:132px">
+          <div id="log-lines" class="col" style="gap:4px"></div>
+          <div style="display:flex;gap:12px"><span id="log-now" style="color:#7F96AD"></span><span class="cf-anim" style="width:8px;height:16px;background:#5FD3C2;animation:cf-blink 1s steps(2) infinite"></span></div>
+        </div>
+      </div>
+
+      <div id="pane-play" class="col" style="gap:12px;display:none">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+          <div id="game-keys" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"></div>
+          <div style="display:flex;gap:16px;font-size:13px;color:#556779">
+            <span>Score <strong id="g-score" style="font-size:17px;color:#12263A">0</strong></span>
+            <span>Streak <strong id="g-streak" style="font-size:17px;color:#12263A">×0</strong></span>
+            <span>Best <strong id="g-best" style="font-size:17px;color:#12263A">0</strong></span></div>
+        </div>
+        <div id="game-field" style="position:relative;height:${GAME_H}px;border-radius:12px;background:#F6F9FB;border:1px solid #E3E9EF;overflow:hidden">
+          <div style="position:absolute;left:33.33%;top:0;bottom:0;width:1px;background:#E3E9EF"></div>
+          <div style="position:absolute;left:66.66%;top:0;bottom:0;width:1px;background:#E3E9EF"></div>
+          ${slots}
+          <div id="g-flash" style="display:none;position:absolute;top:12px;right:12px;padding:6px 12px;border-radius:999px;font-size:13px;font-weight:600"></div>
+          <div style="position:absolute;left:12px;bottom:10px;right:12px;display:flex;justify-content:space-between;gap:12px;font-size:12px;color:#556779">
+            <span id="g-counts"></span><span id="g-run"></span></div>
+          <div id="g-ready" style="display:none;position:absolute;left:12px;right:12px;top:12px;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:10px 12px 10px 16px;border-radius:12px;background:#16304A;color:#FFFFFF;box-shadow:0 8px 20px rgba(18,38,58,.25);z-index:2" class="rise">
+            <span style="font-size:14px;font-weight:600">Your suggestions are ready</span>
+            <button class="cf-primary" data-act="see-results" style="min-height:40px;padding:0 16px;border-radius:10px;background:#5FD3C2;color:#0F2236;font-size:14px">See results</button></div>
+          <div id="g-intro" style="position:absolute;inset:0;background:rgba(246,249,251,.94);display:flex;align-items:center;justify-content:center;padding:20px"></div>
+        </div>
+        <div id="g-pause" style="display:none;justify-content:flex-end"><button class="cf-btn" data-act="pause-game">Pause game</button></div>
+      </div>
+    </section>
+  </div></div>`;
+  renderHeader();
+  renderGameIntro();
+  updateRunning();
+  startTicker();
+}
+
+function activeStep() {
+  const steps = S.run.steps || [];
+  const at = Math.max(0, steps.findIndex((s) => s[0] === S.run.step));
+  return { steps, at, id: steps.length ? steps[at][0] : "", label: steps.length ? steps[at][1] : "" };
+}
+
+function stepSub(id) {
+  const r = S.run;
+  if (id === "online") return r.total > 1 ? `${r.done} of ${r.total} searches` + (r.found ? ` · ${plural(r.found, "paper")} kept` : "") : "choosing what to search for";
+  if (id === "load") return r.to_read ? `${r.read} of ${r.to_read} ${r.source === "pdf" && !r.listed ? "PDF files listed" : "papers"}` : "";
+  if (id === "meaning") return r.total > 1 ? `${r.done} of ${r.total} texts compared` : "starting the local model";
+  if (id === "rerank") return r.total > 1 ? `${Math.min(r.done, r.total)} of ${r.total} passage–paper pairs read` : "starting the reranker";
+  if (id === "ai") return r.total > 1 ? `${r.done} of ${r.total} papers rated` : "asking " + (r.ai_model || "the AI");
+  if (id === "figs") return plural(r.picked || 0, "figure") + " picked so far";
+  return "";
+}
+
+function updateRunning() {
+  if (ui.stage !== "running" || !$("run-bar")) return;
+  const r = S.run, done = r.status === "done";
+  const { steps, at, id, label } = activeStep();
+
+  // the bar: where the engine says it is, plus a slow creep inside a long step so it never looks stuck
+  const sinceSync = (performance.now() - ui.syncedAt) / 1000;
+  let target = done ? 100 : (r.pct || 0);
+  if (!done && r.step_to > r.step_from) {
+    const span = r.step_to - r.step_from;
+    target = Math.min(r.step_to - 0.3, Math.max(target, r.step_from + Math.min(0.6 * span, span * ((r.step_age || 0) + sinceSync) / 45)));
+  }
+  ui.shown += (target - ui.shown) * (done ? 0.3 : 0.12);
+  if (Math.abs(target - ui.shown) < 0.05) ui.shown = target;
+  const pct = Math.floor(ui.shown + 0.001);
+  $("run-bar").style.width = ui.shown.toFixed(2) + "%";
+  $("run-bar-track").setAttribute("aria-valuenow", pct);
+  setText("run-pct", pct + "%");
+
+  const elapsed = done ? (r.took || 0) : (r.elapsed || 0) + sinceSync;
+  if (ui.marksStep !== id) { ui.marksStep = id; ui.marks = []; }
+  const real = r.pct || 0, marks = ui.marks;
+  if (!marks.length || marks[marks.length - 1][1] !== real) marks.push([elapsed, real]);
+  while (marks.length > 2 && elapsed - marks[1][0] > 20) marks.shift();
+  const [t0, p0] = marks[0];
+  const rate = elapsed - t0 >= 4 && real > p0 ? (real - p0) / (elapsed - t0) : 0;  // percent per second
+  const left = rate > 0 && elapsed - marks[marks.length - 1][0] < 15 ? (100 - real) / rate : null;
+  setText("run-time", done ? `${fmt(elapsed)} elapsed · finished` : `${fmt(elapsed)} elapsed · ${left === null ? "working out how long" : "about " + fmt(left) + " left"}`);
+  setText("log-now", fmt(elapsed));
+  setText("run-word", done ? "Finished" : "Running");
+
+  const ready = ui.resultsReady || done;
+  const action = ready ? `<button class="cf-primary" data-act="see-results" style="min-height:40px;padding:0 16px;border-radius:10px;font-size:14px">See results</button>`
+    : `<button class="cf-btn" data-act="cancel">Cancel</button>`;
+  if ($("run-action").dataset.kind !== String(ready)) { $("run-action").dataset.kind = String(ready); $("run-action").innerHTML = action; }
+
+  const log = r.log || [];
+  const last = log.length ? log[log.length - 1][1] : "";
+  setText("run-label", done ? "Report and table written" : label + (last ? " · " + last : ""));
+
+  // steps: redraw the list only when the active step changes, so only the step that just finished pops
+  const key = done ? "done" : id;
+  if (key !== ui.stepKey) {
+    const was = ui.stepKey; ui.stepKey = key;
+    $("step-list").innerHTML = steps.map((s, i) => {
+      const isDone = done || i < at, isActive = !done && i === at;
+      const mark = isDone ? `<span class="${s[0] === was ? "pop" : ""}" style="width:22px;height:22px;border-radius:999px;background:${ACCENT};color:#FFFFFF;display:flex;align-items:center;justify-content:center">${ICON.check(12, 3.2)}</span>`
+        : isActive ? `<span class="cf-anim" style="width:18px;height:18px;border-radius:999px;border:2.5px solid #D3E6E2;border-top-color:${ACCENT};animation:cf-spin .8s linear infinite"></span>`
+        : `<span style="width:14px;height:14px;border-radius:999px;border:2px solid #C3CFDB"></span>`;
+      return `<li style="display:flex;gap:12px;padding:9px 0;align-items:flex-start">
+        <span style="width:22px;height:22px;flex:none;display:flex;align-items:center;justify-content:center;margin-top:1px">${mark}</span>
+        <span class="col" style="min-width:0"><span style="font-size:14px;font-weight:${isActive ? 600 : 400};color:${isDone || isActive ? "#12263A" : "#6A7B8C"}">${esc(s[1])}</span>
+          ${isActive ? `<span id="step-sub" style="font-size:12px;color:#556779"></span>` : ""}</span></li>`;
+    }).join("");
+  }
+  setText("step-sub", stepSub(id));
+
+  // the scene and the three numbers
+  const listing = r.source === "pdf" && !r.listed && !done;
+  const readText = r.to_read ? `${r.read} / ${r.to_read}` : "0";
+  setText("scene-read", readText);
+  setText("scene-read-word", listing ? "PDFs listed" : "papers read");
+  setText("stat-read-word", listing ? "PDF files listed" : "Papers read");
+  setHtml("stat-read", r.to_read ? `${r.read}<span> / ${r.to_read}</span>` : "0");
+  setText("stat-matches", r.matches === undefined ? "–" : r.matches);
+  const figsMax = (r.figs || 0) * (r.sections || 0);
+  setHtml("stat-figs", `${r.picked || 0}${figsMax ? `<span> / ${figsMax} at most</span>` : ""}`);
+  setText("scene-caption", done ? "done" : ({ online: "searching online", read: "reading your draft", split: "finding sections", load: "reading papers", words: "matching by words", meaning: "matching by meaning", rerank: "re-checking top matches", ai: "asking the AI", figs: "picking figures", write: "writing report" }[id] || ""));
+
+  const rows = (r.by_section || []).map((row, i) => ({ name: row[0], count: row[1], i }));
+  const top = rows.slice().sort((a, b) => b.count - a.count || a.i - b.i).slice(0, 6).sort((a, b) => a.i - b.i);
+  const most = Math.max(1, ...top.map((x) => x.count));
+  for (let i = 0; i < 6; i++) {
+    const row = top[i];
+    setText("bin-name-" + i, row ? row.name : (rows.length ? "" : i === 0 ? "Sections fill in after matching" : " "));
+    setText("bin-count-" + i, row ? row.count : "");
+    $("bin-bar-" + i).style.width = row ? Math.round(100 * row.count / most) + "%" : "0%";
+  }
+
+  // the log: add only the new lines, keep the last five on screen
+  if (log.length > ui.logCount) {
+    const box = $("log-lines");
+    for (const [time, text] of log.slice(ui.logCount)) {
+      const line = document.createElement("div");
+      line.style.cssText = "display:flex;gap:12px;animation:cf-rise .25s ease both";
+      line.innerHTML = `<span style="color:#7F96AD;flex:none">${fmt(time)}</span><span style="color:#CFDCE8;min-width:0;overflow-wrap:anywhere">${esc(text)}</span>`;
+      box.appendChild(line);
+    }
+    ui.logCount = log.length;
+    while (box.children.length > 5) box.removeChild(box.firstChild);
+  }
+  updateGame();
+}
+
+let ticker = null, pollTimer = null;
+function startTicker() {
+  stopTicker();
+  ticker = setInterval(updateRunning, TICK);
+  pollTimer = setInterval(() => { if (ui.stage === "running" && S.run.status === "running") api("state", {}, true); }, 400);
+}
+function stopTicker() { clearInterval(ticker); clearInterval(pollTimer); ticker = pollTimer = null; }
+
+function showTab(tab) {
+  if (tab === "watch") {
+    if (ui.resultsReady) return enterDone();
+    if (game.playing) pauseGame();
+  }
+  ui.tab = tab;
+  $("pane-watch").style.display = tab === "watch" ? "flex" : "none";
+  $("pane-play").style.display = tab === "play" ? "flex" : "none";
+  $("tab-watch").setAttribute("aria-pressed", tab === "watch");
+  $("tab-play").setAttribute("aria-pressed", tab === "play");
+}
+
+// ---------- Citation Catch ----------
+function emptySlots() { return Array.from({ length: SLOT_COUNT }, () => ({ id: 0, active: false, lane: 0, y: -80, title: "", relevant: false })); }
+function resetGame() {
+  stopGameTimer();
+  Object.assign(game, { playing: false, played: false, slots: emptySlots(), score: 0, streak: 0, cited: 0, skipped: 0, flash: null, lastScore: 0, lastCited: 0 });
+  game.pack = PACKS[Math.floor(Math.random() * PACKS.length)];
+}
+function stopGameTimer() { clearInterval(game.timer); game.timer = null; }
+function gameSpeed(score) { return 3.2 + Math.min(score, 300) / 120; }
+
+function renderGameIntro() {
+  $("game-keys").innerHTML = `<span class="muted">Cite papers about</span>` + game.pack.keys.map((k) => `<span style="font-size:13px;font-weight:500;padding:3px 10px;border-radius:999px;background:#E2ECF4;color:#24507D">${esc(k)}</span>`).join("");
+  $("g-intro").innerHTML = `<div class="rise" style="max-width:400px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:12px">
+      <div style="width:56px;height:56px;border-radius:16px;background:#16304A;color:#5FD3C2;display:flex;align-items:center;justify-content:center">${ICON.funnel(30)}</div>
+      <h3 style="font-size:20px;font-weight:700">Citation Catch</h3>
+      <p style="font-size:14px;color:#3E5163;text-wrap:pretty">Papers fall from the top. Click the ones that match the keywords above. Let the off-topic ones drop. Streaks score more. The papers are made up for the game.</p>
+      ${game.played ? `<p style="font-size:13px;font-weight:600;color:#24507D">Last round: ${game.lastScore} points · ${game.lastCited} cited</p>` : ""}
+      <button class="cf-primary" data-act="start-game" style="min-height:46px;padding:0 22px;border-radius:12px;font-size:15px">${ICON.play(16)} ${game.played ? "Play again" : "Start"}</button></div>`;
+}
+
+function beginGame() {
+  Object.assign(game, { playing: true, played: true, slots: emptySlots(), score: 0, streak: 0, cited: 0, skipped: 0, flash: null });
+  game.nextSpawn = game.gt + 2;
+  stopGameTimer();
+  game.timer = setInterval(gameTick, TICK);
+  updateGame();
+}
+
+function pauseGame() {
+  stopGameTimer();
+  if (!game.playing) return;
+  Object.assign(game, { playing: false, slots: emptySlots(), lastScore: game.score, lastCited: game.cited, best: Math.max(game.best, game.score) });
+  game.pack = PACKS[(PACKS.indexOf(game.pack) + 1) % PACKS.length];  // a new topic for the next round
+  if ($("g-intro")) { renderGameIntro(); updateGame(); }
+}
+
+function spawn() {
+  let lane = Math.floor(Math.random() * 3);
+  if (lane === game.lastLane) lane = (lane + 1 + Math.floor(Math.random() * 2)) % 3;
+  game.lastLane = lane;
+  const relevant = Math.random() < 0.55;
+  const pool = relevant ? game.pack.relevant : OFFTOPIC.concat([game.pack.trick]);
+  return { id: game.nextId++, active: true, lane, y: -72, relevant, title: pool[Math.floor(Math.random() * pool.length)] };
+}
+
+function gameTick() {
+  game.gt += 1;
+  if (!game.playing) return stopGameTimer();
+  const sp = gameSpeed(game.score);
+  game.slots = game.slots.map((sl) => {
+    if (!sl.active) return sl;
+    const y = sl.y + sp;
+    if (y > GAME_H) {
+      if (sl.relevant) { game.streak = 0; game.flash = { text: "Missed a relevant one", kind: "bad", until: game.gt + 20 }; }
+      else { game.score += 2; game.skipped += 1; }
+      return { ...sl, active: false, y: -80 };
+    }
+    return { ...sl, y };
+  });
+  if (game.gt >= game.nextSpawn) {
+    const free = game.slots.findIndex((sl) => !sl.active);
+    if (free >= 0) game.slots[free] = spawn();
+    game.nextSpawn = game.gt + Math.max(11, 20 - Math.floor(game.score / 80));
+  }
+  game.best = Math.max(game.best, game.score);
+  updateGame();
+}
+
+function cite(index) {
+  const sl = game.slots[index];
+  if (!game.playing || !sl || !sl.active) return;
+  game.slots[index] = { ...sl, active: false, y: -80 };
+  if (sl.relevant) {
+    const gain = 10 + game.streak * 2;
+    game.score += gain; game.streak += 1; game.cited += 1; game.totalCited += 1;
+    game.flash = { text: "+" + gain + " Cited", kind: "good", until: game.gt + 16 };
+  } else {
+    game.score = Math.max(0, game.score - 5); game.streak = 0;
+    game.flash = { text: "Off-topic  -5", kind: "bad", until: game.gt + 16 };
+  }
+  game.best = Math.max(game.best, game.score);
+  updateGame();
+}
+
+function updateGame() {
+  if (!$("g-score")) return;
+  setText("g-score", game.score); setText("g-streak", "×" + game.streak); setText("g-best", game.best);
+  game.slots.forEach((sl, i) => {
+    const el = $("slot-" + i);
+    el.style.display = sl.active ? "flex" : "none";
+    if (sl.active) {
+      el.style.left = LANES[sl.lane]; el.style.top = Math.round(sl.y) + "px";
+      if (el.dataset.id !== String(sl.id)) { el.dataset.id = String(sl.id); el.lastElementChild.textContent = sl.title; el.setAttribute("aria-label", "Cite: " + sl.title); }
+    }
+  });
+  const flash = $("g-flash"), on = !!(game.flash && game.flash.until > game.gt) && !ui.resultsReady;
+  if (on) {
+    const good = game.flash.kind === "good";
+    if (flash.dataset.text !== game.flash.text + game.flash.until) {
+      flash.dataset.text = game.flash.text + game.flash.until;
+      flash.textContent = game.flash.text; flash.style.background = good ? "#DDF2EE" : "#FBE6DA"; flash.style.color = good ? "#0B5F54" : "#8F3A0E";
+      flash.style.animation = "none"; void flash.offsetWidth; flash.style.animation = "cf-pop .25s ease both";
+    }
+  }
+  flash.style.display = on ? "block" : "none";
+  setText("g-counts", `Cited ${game.cited} · skipped ${game.skipped}`);
+  setText("g-run", `Run ${Math.floor(ui.shown)}% · keep playing, results wait for you`);
+  $("g-ready").style.display = ui.resultsReady ? "flex" : "none";
+  $("g-intro").style.display = game.playing ? "none" : "flex";
+  $("g-pause").style.display = game.playing ? "flex" : "none";
+}
+
+// ---------- results ----------
+function enterDone() {
+  if (game.playing) pauseGame();
+  stopTicker(); stopGameTimer();
+  ui.stage = "done"; ui.resultsReady = false; ui.finishing = false;
+  const r = S.run, sum = r.summary || {}, rows = r.by_section || [];
+  const none = !sum.matches;
+  const most = Math.max(1, ...rows.map((row) => row[1]));
+  const text = none
+    ? `None of the ${plural(sum.papers || 0, "paper")} reached the possible-match level for this draft, so none is suggested. The report still lists every paper, weakest matches included. Check that this is the right library for this draft.`
+    : `${sum.matches} of ${plural(sum.papers || 0, "paper")} matched across ${plural(rows.length, "section")} and ${plural(sum.figures || 0, "figure")} picked, in ${fmt(r.took || 0)}.`;
+  const ratedBy = sum.rated_by === "ai" ? `<div style="font-size:13px;color:#0B5F54;margin-top:4px">Rated by AI assist (${esc(r.ai_model)}): ${sum.ai_rated} of ${plural(sum.papers || 0, "paper")}.${sum.local_model ? " The local model (SPECTER2) rated them all too: the report shows its score beside each AI score." : ""}</div>`
+    : r.ai ? `<div style="font-size:13px;color:#8F3A0E;margin-top:4px">AI assist did not answer, so the papers were rated by word matching${sum.rated_by === "words+meaning" ? " plus the local model" : ""}. Test the connection in Settings.</div>`
+    : `<div class="muted" style="margin-top:4px">Rated by word matching${sum.rated_by === "words+meaning" ? " plus the local model" : " only"}${sum.reranked ? ", with each section's top papers and figures re-checked by the reranker" : ""}.</div>`;
+  const foundOnline = r.search ? `<div style="font-size:13px;color:#075985;margin-top:4px">${sum.online ? `${sum.online} of the matches ${sum.online === 1 ? "was" : "were"} found online and ${sum.online === 1 ? "is" : "are"} not in your library yet. The report tags ${sum.online === 1 ? "it" : "them"} &ldquo;found online&rdquo;, with a link to each paper.` : "The internet search added no strong or possible matches."}</div>` : "";
+  $("main").innerHTML = `<div class="col" style="gap:16px">
+    <section class="card" style="padding:26px;display:flex;gap:20px;align-items:center;flex-wrap:wrap;animation:cf-rise .35s ease both">
+      <div style="width:64px;height:64px;border-radius:999px;background:${none ? "#B4531A" : ACCENT};color:#FFFFFF;display:flex;align-items:center;justify-content:center;flex:none;animation:cf-pop .45s ease both">${none ? ICON.bang : ICON.check(32, 2.6)}</div>
+      <div style="flex:1 1 300px;min-width:0">
+        <h2 style="font-size:22px;font-weight:700">${none ? "No good match in this library" : "Your suggestions are ready"}</h2>
+        <div style="font-size:14px;color:#3E5163">${esc(text)}</div>
+        ${ratedBy}${foundOnline}
+        ${game.played ? `<div style="display:inline-flex;align-items:center;gap:8px;margin-top:8px;padding:4px 12px;border-radius:999px;background:#E2ECF4;color:#24507D;font-size:13px;font-weight:500">Citation Catch: ${game.best} best · ${plural(game.totalCited, "paper")} cited</div>` : ""}
+      </div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap">
+        <button class="cf-primary" data-act="open" data-what="report" style="min-height:46px;padding:0 18px;border-radius:12px;font-size:15px">${ICON.doc(18)} Open report</button>
+        <button class="cf-btn" data-act="open" data-what="table" style="min-height:46px;padding:0 16px;border-radius:12px;font-size:15px">${ICON.table} Open table</button>
+        <button class="cf-btn" data-act="new-run" style="min-height:46px;padding:0 16px;border-radius:12px;font-size:15px">New run</button>
+      </div>
+      <div style="flex-basis:100%;display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding-top:14px;border-top:1px solid #E6ECF2;font-size:13px;color:#3E5163">
+        <span>Import the ${none ? "papers" : "matches"} into Zotero, Mendeley, EndNote or Overleaf:</span>
+        <button class="cf-btn" data-act="open" data-what="bib" style="min-height:34px">BibTeX (.bib)</button>
+        <button class="cf-btn" data-act="open" data-what="ris" style="min-height:34px">RIS (.ris)</button></div>
+    </section>
+    <div id="error-slot"></div>
+    <section class="card">
+      <h3 style="margin:0 0 6px;font-size:18px;font-weight:600">By section</h3>
+      <div class="col">${rows.map((row) => `<div style="display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr) auto;gap:16px;align-items:center;padding:12px 0;border-top:1px solid #E6ECF2">
+          <span style="font-weight:500;overflow-wrap:anywhere">${esc(row[0])}</span>
+          <div style="height:8px;border-radius:999px;background:#E3E9EF;overflow:hidden"><div style="height:100%;width:${Math.round(100 * row[1] / most)}%;background:${ACCENT};border-radius:999px"></div></div>
+          <span style="font-size:13px;color:#3E5163;white-space:nowrap;min-width:138px;text-align:right">${plural(row[1], "paper")} · ${plural(row[2] || 0, "figure")}</span></div>`).join("")}</div>
+    </section></div>`;
+  renderHeader();
+}
+
+// ---------- clicks ----------
+document.addEventListener("click", async (e) => {
+  const paper = e.target.closest("[data-slot]");
+  if (paper) return cite(Number(paper.dataset.slot));
+  const el = e.target.closest("[data-act]");
+  if (!el || el.disabled) return;
+  const act = el.dataset.act;
+  if (act === "overlay") { if (e.target === el) closeModal(); return; }
+  if (act === "pick-draft") return pickDraft();
+  if (act === "clear-draft") return api("clear_draft");
+  if (act === "source") {
+    ui.source = el.dataset.id; ui.error = "";
+    if (ui.source === "online" || ui.source === "library") return api("set_papers", { source: ui.source });  // nothing to pick
+    return S.papers && S.papers.source !== ui.source ? api("clear_papers") : renderSetup();
+  }
+  if (act === "search") return api("options", { search: !S.search });
+  if (act === "search-keys") return searchKeysModal();
+  if (act === "keys-save" || act === "keys-clear") {
+    await api("search_keys_set", act === "keys-clear" ? { forget: true } : { openalex: $("key-openalex").value, s2: $("key-s2").value }, true);
+    return closeModal();
+  }
+  if (act === "added") return addedPapers();
+  if (act === "open-added") return api("open", { what: "added" }, true);
+  if (act === "open-link") return api("open_link", { url: el.dataset.url }, true);
+  if (act === "add-links") {
+    const text = $("links").value;
+    if (!text.trim()) { $("added-result").innerHTML = addedResultHtml([["", false, "Paste at least one DOI or link first."]]); return; }
+    el.disabled = true; el.textContent = "Looking up…";
+    $("added-result").innerHTML = `<div style="display:flex;gap:8px;align-items:center" class="muted"><span class="cf-anim" style="width:14px;height:14px;border-radius:999px;border:2px solid #D3E6E2;border-top-color:${ACCENT};animation:cf-spin .8s linear infinite"></span>Looking up the papers and fetching free PDFs. A big PDF can take a minute.</div>`;
+    const data = await api("add_links", { text, project: ui.addProject || "" }, true);
+    if (!$("links")) return;
+    el.disabled = false; el.textContent = "Add links";
+    if (data.added_result && data.added_result.every((r) => r[1])) $("links").value = "";
+    return showAdded(data.added_result || [["", false, data.error || "The links could not be added."]], data.added_list);
+  }
+  if (act === "pick-pdfs") {
+    $("added-result").innerHTML = `<div class="muted">Pick the files in the window that opened…</div>`;
+    const data = await api("pick_pdfs", { project: ui.addProject || "" }, true);
+    return showAdded(data.added_result && data.added_result.length ? data.added_result : [], data.added_list);
+  }
+  if (act === "use-added") {
+    const data = await api("set_papers", { source: "library" }, true);
+    if (data.error) return showAdded([["", false, data.error]]);
+    ui.source = "library"; return closeModal();
+  }
+  if (act === "added-done") { closeModal(); return ui.stage === "library" ? libLoad() : null; }
+  if (act.startsWith("lib-") || act === "library") return libClick(act, el, e);
+  if (act === "pick-papers") return pickPapers();
+  if (act === "clear-papers") return api("clear_papers");
+  if (act === "figs") return api("options", { figs: Math.max(1, Math.min(10, S.figs + Number(el.dataset.step))) });
+  if (act === "semantic") return api("options", { semantic: !S.semantic });
+  if (act === "recheck") return api("options", { recheck: !S.recheck });
+  if (act === "ai") return aiSettings();
+  if (act === "ai-toggle") return S.ai.configured ? api("ai_enable", { on: !S.ai.on }) : aiSettings();
+  if (act === "dismiss") { ui.error = ""; return ui.stage === "setup" ? renderSetup() : ($("error-slot").innerHTML = ""); }
+  if (act === "close-modal") return closeModal();
+  if (act === "collection") { const c = ui.collections[Number(el.dataset.i)]; closeModal(); ui.busy = "papers"; renderSetup(); await api("load_zotero", c); ui.busy = ""; return renderSetup(); }
+  if (act === "ai-check") return api("ai_check");
+  if (act === "ai-test") {
+    const note = $("ai-error");
+    el.disabled = true; el.textContent = "Testing…"; note.style.color = "#3E5163"; note.textContent = "Asking the model for one word…";
+    const data = await api("ai_test", { url: $("ai-url").value, model: $("ai-model").value, key: $("ai-key").value }, true);
+    if (!$("ai-error")) return;  // the box was closed meanwhile
+    el.disabled = false; el.textContent = "Test connection";
+    const t = data.ai_test;
+    note.style.color = t && t.ok ? "#0B5F54" : "#8F3A0E";
+    note.textContent = t ? (t.ok ? `Connected. ${t.message} (${t.seconds} s)` : `Not working. ${t.message}`) : (data.error || "The test could not be run.");
+    return;
+  }
+  if (act === "ai-save") {
+    const data = await api("ai_set", { url: $("ai-url").value, model: $("ai-model").value, key: $("ai-key").value, save: $("ai-save").checked }, true);
+    if (data.error) { $("ai-error").textContent = data.error; return; }
+    return closeModal();
+  }
+  if (act === "run") { ui.error = ""; return api("run"); }
+  if (act === "cancel") { ui.cancelling = true; pauseGame(); await api("cancel"); return enterSetup(); }
+  if (act === "tab") return showTab(el.dataset.tab);
+  if (act === "start-game") return beginGame();
+  if (act === "pause-game") return pauseGame();
+  if (act === "see-results") return enterDone();
+  if (act === "open") {
+    const data = await api("open", { what: el.dataset.what }, true);
+    if (data.error && $("error-slot")) $("error-slot").innerHTML = `<div class="banner" role="alert" style="margin:0">${ICON.warn}<div style="flex:1">${esc(data.error)}</div></div>`;
+    return;
+  }
+  if (act === "new-run") { await api("reset", {}, true); return enterSetup(); }
+});
+document.addEventListener("pointerdown", (e) => {
+  const el = e.target.closest("[data-slot]");
+  if (el) { e.preventDefault(); cite(Number(el.dataset.slot)); }
+});
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeModal(); });
+// a file dropped anywhere but the draft box must not make the window show that file instead of the app
+window.addEventListener("dragover", (e) => e.preventDefault());
+window.addEventListener("drop", (e) => e.preventDefault());
+window.addEventListener("pagehide", () => { ui.leaving = true; navigator.sendBeacon("/api/bye?t=" + TOKEN, "{}"); });
+setInterval(() => { if (!ui.dead && ui.stage !== "running") api("ping", {}, true); }, 20000);
+
+// ---------- start ----------
+(async function start() {
+  renderHeader();
+  enterSetup();
+  await api("state", {}, true);
+})();
+</script>
+</body>
+</html>

@@ -9,6 +9,8 @@ Export: Zotero > File > Export Library > Format: CSV  (keeps the PDF paths)
         or skip the export: give "zotero" or "zotero:Collection name" instead of
         library.csv to read straight from a running Zotero 7+ (Settings > Advanced >
         "Allow other applications on this computer to communicate with Zotero")
+        or give a folder instead of library.csv: every PDF in it (and its subfolders) is
+        read, with title, authors, year and DOI taken from the PDF itself
 Draft:  .docx, .md, .tex or .txt (split on headings; no headings = one section)
 Needs:  Poppler (pdftotext, pdftoppm) for figures and emails, either on PATH or in a
         "poppler" folder next to this file; internet for OpenAlex
@@ -17,13 +19,14 @@ Output: <library>_report/report.html and papers.csv
 
 Before judging a paper the tool reads its abstract and its introduction (taken
 from the PDF), not the abstract alone. Match % is similarity between a section
-of the draft and that text, not a probability of relevance. With word matching, 100% is the best-matching
-paper in the library. strong match >= 60%, possible match >= 40%, weak match
-below that (no abstract and < 40% = check by hand).
+of the draft and that text, on a fixed scale (not relative to the library), and not a
+probability of relevance. strong match >= 60%, possible match >= 40%, weak match
+below that. If no paper reaches 40% the report says so instead of suggesting the least bad
+one. A paper with no abstract and no PDF is judged on its title: check it by hand.
 
 Optional local model: --semantic adds SPECTER2, a model trained on scientific
 papers that runs on this computer (no key, nothing sent out). It scores by
-meaning, so synonyms count, and is averaged with the word-match score for
+meaning, so synonyms count, and is blended (15%) with the word-match score for
 papers. Figures stay on word matching, which did as well on captions in testing.
 Needs:  pip install adapters   (and ~840 MB of model files on first use)
 
@@ -36,19 +39,23 @@ of three ways, highest priority first:
                   (or --llm-file PATH), one NAME=value per line; copy
                   llm.env.example to start
 An AI model then scores each paper 0-100 (same 60/40 cut-offs), picks the
-figures and personalises the emails. Excerpts of the draft, the abstracts and
+figures and personalises the emails. The local model (--semantic) still runs:
+its rating is shown beside the AI's, and used if the AI gives none. Excerpts of the draft, the abstracts and
 the captions are sent to that endpoint. Unset, or on any AI failure, the tool
 falls back to word matching and the fixed email template.
 """
 import argparse
+import contextlib
 import csv
 import functools
+import hashlib
 import html
 import json
 import logging
 import os
 import re
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -62,16 +69,35 @@ import numpy as np
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 APP_DIR = Path(__file__).parent  # also where a packaged app keeps its bundled files
 GOOD, MEDIUM = 0.6, 0.4  # match % from which a paper is a strong / possible match
 LABELS = {"strong": "strong match", "possible": "possible match", "weak": "weak match",
           "check": "check by hand"}
-REFERENCES = re.compile(r"(?i)^\W*(?:\d+\W+)?(references?|bibliography|works cited|literature cited|reference list)\W*$")
-# Local model. SPECTER2 gives even unrelated papers a cosine near 0.85, so scores
-# are stretched from that floor to the best match. ponytail: floor calibrated on a
-# 12-paper test library; lower it if clearly relevant papers show 0% meaning match.
-SEMANTIC_FLOOR = 0.85
+REFERENCES = re.compile(r"(?i)^\W*(?:\d+\W+)?(?:(?:select(?:ed)?|key|main|cited|list of)\s+)?"
+                        r"(references?(?:\s+(?:and\s+notes|cited|list))?|bibliography|works cited|literature cited)\W*$")
+# Headings of sections that never cite a paper or carry a figure: left out of the matching altogether.
+BACK_MATTER = re.compile(r"(?i)^\W*(?:\d+(?:\.\d+)*\W+)?(acknowledge?ments?|funding(?: sources?| information)?"
+                         r"|(?:credit )?author(?:ship)? contributions?(?: statement)?|author information"
+                         r"|(?:declaration of )?(?:conflicts?|competing) (?:of )?interests?(?: statement)?"
+                         r"|data availability(?: statement)?|supporting information|supplementary (?:material|information)s?"
+                         r"|associated content|abbreviations|keywords|ethics statement|notes)\W*$")
+NO_FIGURES = re.compile(r"(?i)^\W*(?:\d+\W+)?(abstract|highlights|graphical abstract)\W*$")  # papers yes, figures no
+# Match % is on a fixed scale, not relative to the best paper in the library: a library with
+# nothing on the draft's topic must come out as "no good match", not as a 100% match.
+# ponytail: the anchors below were set on 5 drafts x 10 papers (50 hand-labelled pairs); the raw
+# scores moved under 10% when the library grew from 3 to 130 texts. Re-check on more libraries.
+WORD_FULL = 0.10  # raw word-overlap (TF-IDF cosine) that counts as a 100% word match
+# Local model. SPECTER2 gives even unrelated papers a cosine near 0.85: on the labelled pairs
+# unrelated papers stayed under 0.89 (0.91 for papers from a neighbouring field), relevant ones
+# reached 0.905-0.95. Lower the floor if clearly relevant papers show 0% meaning match.
+SEMANTIC_FLOOR, SEMANTIC_FULL = 0.87, 0.95  # cosine shown as 0% / 100% meaning match
+# Share of the meaning score in a paper's match (the rest is word overlap). On tools/citation_benchmark.py
+# (8 articles, the papers each cites vs same-topic papers it does not) 0.5 gave AP 0.514, 0.15 gave 0.589
+# with the best top-20 precision, words alone 0.610: the model nudges the ranking, words lead it.
+MEANING_WEIGHT = 0.15
+FIG_MIN = 0.02  # raw word overlap a caption needs with a section before its figure is suggested there
+FIG_RERANK_MIN = 0.35  # reranker match a figure needs with a passage of the section (when the reranker runs)
 CHUNK_WORDS, CHUNK_STEP = 300, 250  # the model reads ~512 tokens, so long sections go in pieces
 # What is read from each paper's PDF before judging it
 INTRO_WORDS = 900  # how much of the introduction is read
@@ -109,6 +135,22 @@ ZOTERO_HELP = ('Open Zotero (version 7 or later), then in Settings > Advanced ti
                'applications on this computer to communicate with Zotero".')
 ZOTERO_COLUMNS = ("Title", "Author", "Publication Title", "Publication Year", "DOI", "Abstract Note",
                   "Manual Tags", "Automatic Tags", "File Attachments")
+# A folder of PDFs instead of a Zotero library: title, authors, year and DOI are read from each PDF.
+MAX_FOLDER_PDFS = 1500  # more than this is probably the wrong folder (a whole drive, a backup)
+PDF_FIELD = re.compile(r"(?m)^(Title|Author|Subject|Keywords|CreationDate):[ \t]*(.*?)[ \t]*$")
+DOI_IN_TEXT = re.compile(r"\b10\.\d{4,9}/[^\s\"<>]*[^\s\"<>.,;:)\]]")
+# what word processors and print drivers leave in the Title / Author fields
+JUNK_TITLE = re.compile(r"(?i)^(?:microsoft word|untitled|document\d*|title|slide \d+|print|pdf)\b"
+                        r"|\.(?:docx?|pdf|indd|tex|dvi|qxd|rtf)$|^[\w.-]+$")
+JUNK_AUTHOR = re.compile(r"(?i)^(?:admin(?:istrator)?|user|owner|author|unknown|\w+\d+|.)$")
+NAMED_FILE = re.compile(r"^(?P<author>.+?) - (?P<year>(?:19|20)\d\d)[a-z]? - (?P<title>.+)$")  # how Zotero names PDFs
+TEXT_LINE = re.compile(r'<line xMin="[\d.]+" yMin="([\d.]+)" xMax="[\d.]+" yMax="([\d.]+)">(.*?)</line>', re.S)
+WORD_BOX = re.compile(r'<word xMin="[\d.]+" yMin="([\d.]+)" xMax="[\d.]+" yMax="([\d.]+)">(.*?)</word>')
+# the year a paper prints about itself, most trustworthy wording first
+PRINTED_YEAR = tuple(re.compile(rf"(?i)(?:{words})[^\n]{{0,40}}?\b((?:19|20)\d\d)\b")
+                     for words in ("published(?: online)?", "\u00a9|copyright", "accepted", "received"))
+PRINTED_ABSTRACT = re.compile(r"(?is)\babstract\b[\s:.\u2014-]*(.+?)(?=\n[ \t]*(?:key\s?words?|index terms|graphical abstract"
+                              r"|(?:1|I)?[.)]?[ \t]*introduction)\b)")
 
 MAIL_BODY = """Dear {name},
 
@@ -230,7 +272,8 @@ def read_lines(path):
         except Exception as err:  # not really a Word file, or damaged
             raise SystemExit(f"Could not open {path.name} as a Word document ({type(err).__name__}). "
                              "Open it in Word and save it again as .docx.") from err
-        styled = [p.style.name.startswith(("Heading", "Title")) for p in paragraphs]
+        # some generators (Google Docs, LibreOffice, scripts) leave a paragraph with no style at all
+        styled = [str(getattr(p.style, "name", "") or "").startswith(("Heading", "Title")) for p in paragraphs]
         lines = [(is_styled or is_subsection(p.text), p.text) for is_styled, p in zip(styled, paragraphs)]
         if not any(styled):  # headings typed by hand, not with styles
             lines = [(looks_like_heading(p.text, bold=all(r.bold for r in p.runs if r.text.strip())
@@ -336,6 +379,31 @@ def read_papers(path):
         return [r for r in csv.DictReader(f) if r.get("Title")]
 
 
+def bare_doi(doi):
+    return re.sub(r"(?i)^(?:https?://(?:dx\.)?doi\.org/|doi:\s*)", "", (doi or "").strip()).lower()
+
+
+def merge_duplicates(papers):
+    """Fold entries with the same DOI or the same title into one, keeping every filled-in field and PDF."""
+    kept, by_key = [], {}
+    for p in papers:
+        keys = [k for k in (bare_doi(p.get("DOI")), norm(p["Title"])) if k]
+        first = next((by_key[k] for k in keys if k in by_key), None)
+        if first is None:
+            kept.append(p)
+            first = p
+        else:
+            for field, value in p.items():
+                if field == "File Attachments":
+                    files = [x.strip() for x in f"{first.get(field) or ''};{value or ''}".split(";") if x.strip()]
+                    first[field] = "; ".join(dict.fromkeys(files))
+                elif value and not first.get(field):
+                    first[field] = value
+        for k in keys:
+            by_key.setdefault(k, first)
+    return kept
+
+
 class ZoteroError(Exception):
     """Zotero is not running, its local API is off, or it refused a request."""
 
@@ -425,6 +493,120 @@ def zotero_export(collection=None, name="Whole library"):
     return out, len(papers), sum(1 for key in papers if pdfs[key])
 
 
+def good_title(text):
+    """True for text that reads like a paper's title rather than a file name or a leftover of the editor."""
+    text = " ".join((text or "").split())
+    return (12 <= len(text) <= 400 and len(text.split()) >= 3 and not JUNK_TITLE.search(text)
+            and sum(c.isalpha() for c in text) >= 0.6 * len(text))
+
+
+def printed_title(pdf):
+    """The title as printed on page 1: the largest lines of text in the top part of the page."""
+    # ponytail: "biggest print near the top" is right for most journal layouts but picks the journal's
+    # name when that is printed larger than the title; the PDF's own Title field is tried first.
+    out = run_tool([tool("pdftotext"), "-enc", "UTF-8", "-bbox-layout", "-f", 1, "-l", 1, pdf, "-"])
+    size = re.search(r'<page width="[\d.]+" height="([\d.]+)"', out)
+    height = float(size.group(1)) if size else 800.0
+    lines = []  # (print height, top, text), in reading order
+    for m in TEXT_LINE.finditer(out):
+        words = WORD_BOX.findall(m.group(3))
+        top = float(m.group(1))
+        if words and top < 0.6 * height:
+            # the middle word height, so that sub- and superscripts in a line do not change its size
+            sizes = sorted(float(y1) - float(y0) for y0, y1, _ in words)
+            lines.append((sizes[len(sizes) // 2], top, " ".join(html.unescape(w) for _, _, w in words)))
+    groups = []  # neighbouring lines in the same size of print belong together
+    for size_pt, top, text in lines:
+        last = groups[-1] if groups else None
+        if last and abs(last[0] - size_pt) <= 0.1 * size_pt and 0 <= top - last[1] <= 2.2 * size_pt:
+            groups[-1] = (last[0], top, last[2] + " " + text)
+        else:
+            groups.append((size_pt, top, text))
+    for size_pt, _, text in sorted(groups, key=lambda g: -g[0]):
+        if good_title(text):
+            return text
+    return ""
+
+
+def tidy_authors(raw):
+    """Authors as Zotero writes them, "Last, First; Last, First", from whatever a PDF records."""
+    raw = re.sub(r"(?i)\s+et\s+al\.?$", "", " ".join((raw or "").split()))
+    if not raw or JUNK_AUTHOR.search(raw):
+        return ""
+    if ";" in raw:
+        names = [n.strip() for n in raw.split(";")]
+    else:
+        parts = [n.strip() for n in re.split(r",|\s+and\s+|\s*&\s*", raw) if n.strip()]
+        # "Kong, Wenjie" is one author written surname first; "Wenjie Kong, Hao Dong" is two authors
+        names = [f"{parts[0]}, {parts[1]}"] if len(parts) == 2 and "," in raw and " " not in parts[0] else parts
+    tidy = []
+    for name in filter(None, names):
+        words = name.split()
+        tidy.append(name if "," in name or len(words) == 1 else f"{words[-1]}, {' '.join(words[:-1])}")
+    return "; ".join(tidy)
+
+
+def pdf_record(pdf):
+    """One library row for a PDF: what the file records about itself, else what its first pages print."""
+    info = dict(PDF_FIELD.findall(run_tool([tool("pdfinfo"), "-enc", "UTF-8", pdf]))) if tool("pdfinfo") else {}
+    opening = run_tool([tool("pdftotext"), "-enc", "UTF-8", "-f", 1, "-l", 2, pdf, "-"])
+    named = NAMED_FILE.match(pdf.stem)
+    recorded = " ".join(info.get("Title", "").split())
+    title = (recorded if good_title(recorded) else "") or printed_title(pdf)
+    if named and norm(title).split()[:3] != norm(named.group("title")).split()[:3]:
+        title = named.group("title")  # a file named by Zotero carries the real title: trust it over a guess
+    title = title or pdf.stem.replace("_", " ")
+    doi = DOI_IN_TEXT.search(info.get("Subject", "") + "\n" + opening)
+    printed = next((m for m in (pattern.search(opening) for pattern in PRINTED_YEAR) if m), None)
+    made = re.search(r"\b((?:19|20)\d\d)\b", info.get("CreationDate", ""))
+    year = named.group("year") if named else printed.group(1) if printed else made.group(1) if made else ""
+    abstract = PRINTED_ABSTRACT.search(opening)
+    abstract = " ".join(abstract.group(1).split()) if abstract else ""
+    return {"Title": title, "Author": tidy_authors(info.get("Author")) or tidy_authors(named.group("author") if named else ""),
+            "Publication Title": "", "Publication Year": year, "DOI": doi.group(0) if doi else "",
+            "Abstract Note": abstract if 40 <= len(abstract.split()) <= 600 else "",
+            "Manual Tags": "; ".join(k.strip() for k in re.split(r"[;,]", info.get("Keywords", "")) if k.strip()),
+            "Automatic Tags": "", "File Attachments": str(pdf)}, bool(opening.strip())
+
+
+def folder_library(folder, progress=None):
+    """Read every PDF in a folder (and its subfolders) into a Zotero-style CSV; return the CSV's path.
+
+    progress, if given, is called as progress("load", files read, files in all) after each PDF.
+    """
+    folder = Path(folder).expanduser().resolve()
+    if not tool("pdftotext"):
+        raise SystemExit("Reading a folder of PDFs needs Poppler, which was not found. "
+                         + ("Run setup_windows.bat again." if os.name == "nt" else "Install poppler first."))
+    pdfs = sorted(f for f in folder.rglob("*") if f.suffix.lower() == ".pdf" and f.is_file())
+    if not pdfs:
+        raise SystemExit(f"No PDF files found in {folder} or its subfolders.")
+    if len(pdfs) > MAX_FOLDER_PDFS:
+        raise SystemExit(f"{folder} holds {len(pdfs)} PDFs, more than the {MAX_FOLDER_PDFS} this reads at once. "
+                         "Pick the subfolder that holds the papers for this article.")
+    print(f"Reading {len(pdfs)} PDF{'s' if len(pdfs) != 1 else ''} in {folder}...")
+    rows, unreadable = [], 0
+    for i, pdf in enumerate(pdfs, 1):
+        row, has_text = pdf_record(pdf)
+        rows.append(row)
+        unreadable += not has_text
+        if progress:
+            progress("load", i, len(pdfs))
+        if i % 25 == 0 and i < len(pdfs):
+            print(f"  {i} of {len(pdfs)} read")
+    if unreadable:
+        print(f"{unreadable} of them ha{'s' if unreadable == 1 else 've'} no text to read (scanned pages): "
+              "judged on the file name only, and no figures can be taken from them.")
+    out_folder = output_dir()
+    out_folder.mkdir(parents=True, exist_ok=True)
+    out = out_folder / f"folder_{re.sub(r'[^A-Za-z0-9]+', '_', folder.name).strip('_') or 'papers'}.csv"
+    with open(out, "w", newline="", encoding="utf-8-sig") as f:
+        writer = csv.DictWriter(f, fieldnames=ZOTERO_COLUMNS)
+        writer.writeheader()
+        writer.writerows(rows)
+    return out
+
+
 def zotero_library(spec):
     """Turn "zotero" or "zotero:Collection name" into the path of a freshly saved CSV."""
     wanted = spec.partition(":")[2].strip().lower()
@@ -460,39 +642,111 @@ def load_specter():
 
         transformers.logging.set_verbosity_error()
         logging.getLogger("adapters").setLevel(logging.ERROR)
-        tokenizer = transformers.AutoTokenizer.from_pretrained("allenai/specter2_base")
-        model = AutoAdapterModel.from_pretrained("allenai/specter2_base")
-        model.load_adapter("allenai/specter2", source="hf", load_as="proximity", set_active=True)
-        model.eval()
+        bundled = APP_DIR / "models"  # shipped with the .exe so the local model works offline
+        if (bundled / "specter2_base").is_dir() and (bundled / "specter2_adapter").is_dir():
+            base, adapter, source = str(bundled / "specter2_base"), str(bundled / "specter2_adapter"), "local"
+            os.environ["HF_HUB_OFFLINE"] = os.environ["TRANSFORMERS_OFFLINE"] = "1"  # never go online for it
+        else:
+            base, adapter, source = "allenai/specter2_base", "allenai/specter2", "hf"
+        tokenizer = transformers.AutoTokenizer.from_pretrained(base)
+        loaded = []
+
+        def model():  # loaded only when a text is not in the cache: a repeat run often needs no model at all
+            if not loaded:
+                m = AutoAdapterModel.from_pretrained(base)
+                m.load_adapter(adapter, source=source, load_as="proximity", set_active=True)
+                loaded.append(m.eval())
+            return loaded[0]
+
+        if source == "hf":
+            model()  # the first download can fail: find out now, while word matching can still take over
     except Exception as err:  # library missing, no internet for the first download, version clash
         print(f"Local model unavailable ({type(err).__name__}: {err}). Using word matching only.")
         return None
 
-    def embed(pairs):
-        texts = [title + tokenizer.sep_token + text for title, text in pairs]
+    def read(texts, on_batch=None):
+        net = model()
         rows = []
         with torch.no_grad():
             for i in range(0, len(texts), 8):
                 batch = tokenizer(texts[i:i + 8], padding=True, truncation=True, max_length=512,
                                   return_tensors="pt", return_token_type_ids=False)
-                rows.append(torch.nn.functional.normalize(model(**batch).last_hidden_state[:, 0, :], dim=1))
+                rows.append(torch.nn.functional.normalize(net(**batch).last_hidden_state[:, 0, :], dim=1))
+                if on_batch:
+                    on_batch(len(texts[i:i + 8]))
         return torch.cat(rows).numpy()
+
+    def embed(pairs, on_batch=None):
+        texts = [title + tokenizer.sep_token + text for title, text in pairs]
+        return cached_vectors(texts, read, on_batch)
 
     return embed
 
 
-def semantic_similarity(embed, sections, docs):
-    """Meaning-based similarity of (title, text) docs to sections, shape (docs, sections), 0..1."""
+def model_cache():
+    """The local model's results, kept so a paper is read once, not in every run (Documents/CiteFilter/Library)."""
+    return output_dir() / "Library" / "model_cache.db"
+
+
+CACHE_TAG = "specter2-proximity-v1"  # change it if the model or how texts are put together changes
+
+
+def cached_vectors(texts, read, on_batch=None):
+    """Vectors for texts: from the cache when the same text was read before, else read now and kept."""
+    hashes = [hashlib.sha1((CACHE_TAG + "\0" + t).encode("utf-8", "replace")).hexdigest() for t in texts]
+    found = {}
+    db = None
+    try:
+        model_cache().parent.mkdir(parents=True, exist_ok=True)
+        db = sqlite3.connect(model_cache(), timeout=15)
+        db.execute("CREATE TABLE IF NOT EXISTS vectors(hash TEXT PRIMARY KEY, data BLOB, used REAL)")
+        wanted = list(dict.fromkeys(hashes))
+        for i in range(0, len(wanted), 500):
+            part = wanted[i:i + 500]
+            found.update(db.execute(f"SELECT hash, data FROM vectors WHERE hash IN ({','.join('?' * len(part))})",
+                                    part).fetchall())
+    except sqlite3.Error:  # a locked or broken cache must never stop a run: just read everything
+        db = None
+    first = {h: i for i, h in reversed(list(enumerate(hashes)))}  # a text repeated in one run is read once
+    missing = [i for h, i in first.items() if h not in found]
+    if on_batch and len(texts) > len(missing):
+        on_batch(len(texts) - len(missing))  # the cached texts count as read at once
+    if missing:
+        fresh = read([texts[i] for i in missing], on_batch)
+        for i, vector in zip(missing, fresh):
+            found[hashes[i]] = np.asarray(vector, dtype=np.float32).tobytes()
+        if db:
+            with contextlib.suppress(sqlite3.Error):
+                db.executemany("INSERT OR REPLACE INTO vectors VALUES(?, ?, strftime('%s','now'))",
+                               [(hashes[i], found[hashes[i]]) for i in missing])
+                db.commit()
+    if db:
+        db.close()
+    return np.stack([np.frombuffer(found[h], dtype=np.float32) for h in hashes])
+
+
+def section_chunks(sections):
+    """Sections cut into pieces the model can read: ([(heading, text)], [index of the section each came from])."""
     chunks, owner = [], []
     for j, (heading, body) in enumerate(sections):
         words = body.split()
         for i in range(0, max(len(words), 1), CHUNK_STEP):
             chunks.append((heading, " ".join(words[i:i + CHUNK_WORDS])))
             owner.append(j)
-    raw = embed(docs) @ embed(chunks).T
+    return chunks, owner
+
+
+def semantic_similarity(embed, sections, docs, on_batch=None):
+    """Meaning-based similarity of (title, text) docs to sections, shape (docs, sections), 0..1.
+
+    on_batch, if given, is called with the number of texts just read, to report progress.
+    """
+    chunks, owner = section_chunks(sections)
+    read = (lambda pairs: embed(pairs, on_batch)) if on_batch else embed
+    raw = read(docs) @ read(chunks).T
     owner = np.array(owner)
     best_chunk = np.stack([raw[:, owner == j].max(axis=1) for j in range(len(sections))], axis=1)
-    return np.clip((best_chunk - SEMANTIC_FLOOR) / max(best_chunk.max() - SEMANTIC_FLOOR, 1e-9), 0, 1)
+    return np.clip((best_chunk - SEMANTIC_FLOOR) / (SEMANTIC_FULL - SEMANTIC_FLOOR), 0, 1)
 
 
 def level(fraction):
@@ -608,6 +862,29 @@ def find_captions(text):
     return sorted(found.values(), key=lambda c: c[1])
 
 
+def find_mentions(text, fig_no, caption, limit=3, words=120):
+    """The paper's own sentences about a figure ("as Fig. 3 shows ..."), which say what it is for better than
+    the caption alone. The caption itself is left out."""
+    if not text or not fig_no:
+        return ""
+    # "Figure 3:" / "Fig. 3." / "Figure 3 |" start a caption (this one or a copy of it): not a mention
+    cue = re.compile(rf"\b(?:Fig(?:ure)?s?\.?|FIG\.?)\s*{re.escape(str(fig_no))}(?![\d.]\d)(?!\s*[:|]|\.\s+[A-Z])", re.I)
+    flat = " ".join(text.split())
+    head = " ".join(caption.split()[:12])
+    if len(head) > 30:
+        flat = flat.replace(head, " ")
+    found = []
+    for sentence in re.split(r"(?<=[.!?])\s+(?=[A-Z(])", flat):
+        if cue.search(sentence) and 6 <= len(sentence.split()) <= 60:
+            found.append(sentence)
+            if len(found) == limit:
+                break
+    return " ".join(" ".join(found).split()[:words])
+
+
+OPENALEX_OFFLINE = False  # set when the first lookup finds no internet
+
+
 def openalex(doi):
     """Return (corresponding author names, licence) for a DOI; ([], None) if unknown."""
     doi = re.sub(r"^https?://(?:dx\.)?doi\.org/", "", (doi or "").strip())
@@ -615,10 +892,19 @@ def openalex(doi):
         return [], None
     url = ("https://api.openalex.org/works/doi:" + urllib.parse.quote(doi)
            + "?select=authorships,primary_location")
+    global OPENALEX_OFFLINE
+    if OPENALEX_OFFLINE:
+        return [], None
     try:
         with urllib.request.urlopen(url, timeout=15) as response:
             work = json.load(response)
-    except (OSError, ValueError):  # offline, 404, rate limit, bad JSON
+    except urllib.error.HTTPError:  # 404, rate limit
+        return [], None
+    except (OSError, ValueError):  # no internet (stop trying for the rest of the run), bad JSON
+        if not isinstance(sys.exc_info()[1], ValueError):
+            OPENALEX_OFFLINE = True
+            print("No internet: skipping the OpenAlex lookup of corresponding authors and licences. "
+                  "Everything else works offline.")
         return [], None
     names = [(a.get("author") or {}).get("display_name")
              for a in work.get("authorships") or [] if a.get("is_corresponding")]
@@ -742,6 +1028,46 @@ def chat(config, system, user):
     return None
 
 
+def check_llm(config, timeout=45):
+    """Ask the AI endpoint for one word. Returns (working, what to tell the user)."""
+    base, model, key = config
+    body = json.dumps({"model": model, "messages": [{"role": "system", "content": "You are a connection test."},
+                                                    {"role": "user", "content": "Reply with the single word: OK"}]}).encode()
+    headers = {"Content-Type": "application/json"}
+    if key:
+        headers["Authorization"] = "Bearer " + key
+    try:
+        with urllib.request.urlopen(urllib.request.Request(base + "/chat/completions", body, headers),
+                                    timeout=timeout) as response:
+            reply = json.load(response)["choices"][0]["message"]["content"]
+        if isinstance(reply, str):
+            return True, f"Working: {model} answered."
+        return False, "The endpoint answered, but without any text. Is this a chat model?"
+    except urllib.error.HTTPError as err:
+        said = " ".join(err.read(300).decode(errors="ignore").split())
+        try:  # most services wrap the reason as {"error": {"message": ...}}
+            said = json.loads(said)["error"]["message"]
+        except (ValueError, KeyError, TypeError):
+            pass
+        why = {401: "The API key was refused. Check that the key is right and belongs to this service.",
+               403: "The API key is not allowed to use this model or service.",
+               404: "The model name or the address was not found. The model name must be the exact one the service "
+                    "lists (for example claude-opus-5-5, not \"Claude 5.5\"), and the URL must end in /v1.",
+               429: "The service was reached, but it is rate-limiting this key or the account is out of credit.",
+               400: "The service rejected the request. Check that the model name is the exact one the service lists."}.get(
+                   err.code, "The service had a problem of its own; try again in a minute." if err.code >= 500
+                   else "The service refused the request.")
+        return False, f"{why} (HTTP {err.code}{': ' + said[:160] if said else ''})"
+    except (ValueError, KeyError, IndexError, TypeError):
+        return False, ("Something answered at that address, but not in the OpenAI chat format. "
+                       "Check that the URL ends in /v1.")
+    except OSError as err:
+        local = any(name in base for name in ("localhost", "127.0.0.1"))
+        return False, (f"Could not reach {base}. " + ("Is the local model server (for example Ollama) running?" if local
+                                                      else "Check the address and the internet connection.")
+                       + f" ({getattr(err, 'reason', err)})")
+
+
 def parse_list(reply):
     """Pull the JSON array of objects out of a model reply (tolerates fences and chatter)."""
     m = re.search(r"\[.*\]", reply or "", re.S)
@@ -756,12 +1082,17 @@ def brief(text, words):
     return " ".join((text or "").split()[:words])
 
 
-def ai_rate_papers(config, sections, papers):
-    """Overwrite pct/section/reason on every paper the AI rates; return how many."""
+def ai_rate_papers(config, sections, papers, on_batch=None):
+    """Overwrite pct/section/reason on every paper the AI rates; return how many.
+
+    on_batch, if given, is called with (papers sent so far, papers in all) before each request.
+    """
     headings = [h for h, _ in sections]
     draft = "\n\n".join(f"## {h}\n{brief(b, SECTION_WORDS)}" for h, b in sections)
     rated = 0
     for start in range(0, len(papers), BATCH):
+        if on_batch:
+            on_batch(start, len(papers))
         batch = papers[start:start + BATCH]
         listing = json.dumps([{"id": i, "title": p["Title"],
                                "abstract": brief(p.get("abstract") or p.get("Abstract Note"), ABSTRACT_WORDS),
@@ -808,17 +1139,79 @@ def ai_mail_body(config, paper, fig_no, caption, heading, body):
     return reply.strip() if reply and "[YOUR NAME]" in reply else None
 
 
-def main(draft, library, figs_per_section, config=None, semantic=False):
+def link_of(paper):
+    doi = bare_doi(paper.get("DOI"))
+    return ("https://doi.org/" + doi) if doi else (paper.get("Url") or "").strip()
+
+
+def bib_key(paper, taken):
+    first = (paper.get("Author") or "").split(";")[0].split(",")[0]
+    word = next((w for w in norm(paper.get("Title") or "").split() if len(w) > 3), "paper")
+    key = re.sub(r"[^A-Za-z0-9]", "", unicodedata.normalize("NFKD", first).encode("ascii", "ignore").decode()) or "anon"
+    key = f"{key.lower()}{paper.get('Publication Year') or ''}{word}"
+    stem, n = key, 1
+    while key in taken:
+        n += 1
+        key = f"{stem}{chr(96 + n)}" if n <= 26 else f"{stem}{n}"
+    taken.add(key)
+    return key
+
+
+def bibtex(papers):
+    """BibTeX entries for these papers, to import into Zotero, JabRef, Overleaf or Word's citation tools."""
+    escape = lambda text: re.sub(r"([&%#_$])", r"\\\1", " ".join(str(text or "").split())).replace("{", "").replace("}", "")
+    taken, entries = set(), []
+    for p in papers:
+        arxiv = "arxiv" in (p.get("Publication Title") or "").lower() or "10.48550/arxiv" in bare_doi(p.get("DOI"))
+        fields = [("title", "{" + escape(p.get("Title")) + "}"),
+                  ("author", escape(" and ".join(a.strip() for a in (p.get("Author") or "").split(";") if a.strip()))),
+                  ("journal" if not arxiv else "howpublished", escape(p.get("Publication Title"))),
+                  ("year", escape(p.get("Publication Year"))), ("doi", bare_doi(p.get("DOI"))),
+                  ("url", (p.get("Url") or "").strip())]
+        body = ",\n".join(f"  {name} = {{{value}}}" for name, value in fields if value and value != "{}")
+        entries.append(f"@{'misc' if arxiv else 'article'}{{{bib_key(p, taken)},\n{body}\n}}")
+    return "\n\n".join(entries) + "\n"
+
+
+def ris(papers):
+    """The same papers as RIS, which Zotero, Mendeley and EndNote import."""
+    out = []
+    for p in papers:
+        lines = ["TY  - JOUR", f"TI  - {' '.join((p.get('Title') or '').split())}"]
+        lines += [f"AU  - {a.strip()}" for a in (p.get("Author") or "").split(";") if a.strip()]
+        for tag, value in (("T2", p.get("Publication Title")), ("PY", p.get("Publication Year")), ("DO", bare_doi(p.get("DOI"))),
+                           ("UR", (p.get("Url") or "").strip()), ("AB", " ".join((p.get("Abstract Note") or "").split()))):
+            if value:
+                lines.append(f"{tag}  - {value}")
+        out.append("\n".join(lines + ["ER  - "]))
+    return "\n\n".join(out) + "\n"
+
+
+def main(draft, library, figs_per_section, config=None, semantic=False, progress=None, recheck=None):
+    """Write the report for one draft and one library; return the report folder.
+
+    progress, if given, is called as progress(step, done, total, **facts) as the work moves through the
+    steps "read", "split", "load", "words", "meaning", "ai", "matched", "figs", "write" and "done". It may
+    raise to stop the run: nothing here catches it.
+    """
+    tell = progress or (lambda *args, **facts: None)
+    tell("read", 0, 1)
     lines, references = split_references(read_lines(draft))
     sections = split_sections(lines)
+    sections = [s for s in sections if not BACK_MATTER.match(s[0])] or sections
     bodies = [body for _, body in sections]
     words = sum(len(body.split()) for body in bodies)
     if words < MIN_WORDS:
         raise SystemExit(f"The draft has no text to match papers against (found {words} words). "
                          "Check that you picked the right file.")
-    papers = read_papers(library)
-    if not papers:
+    tell("split", 1, 1, sections=len(sections), words=words)
+    listed = read_papers(library)
+    if not listed:
         raise SystemExit(f"No rows with a Title column in {library} - is it a Zotero CSV export?")
+    papers = merge_duplicates(listed)
+    duplicates = len(listed) - len(papers)
+    if duplicates:
+        print(f"Merged {duplicates} duplicate entr{'y' if duplicates == 1 else 'ies'} (same DOI or title).")
 
     have_poppler = bool(tool("pdftotext") and tool("pdftoppm"))
     if not have_poppler:
@@ -826,7 +1219,8 @@ def main(draft, library, figs_per_section, config=None, semantic=False):
               "skipped. " + ("Run setup_windows.bat again." if os.name == "nt" else
                              "Install it, e.g. brew install poppler (macOS) or apt install poppler-utils (Linux)."))
     print(f"Reading the abstract and introduction of {len(papers)} papers...")
-    for p in papers:
+    for i, p in enumerate(papers):
+        tell("load", i, len(papers))
         p["pdf"] = pdf_path(p, Path(library).parent)
         p["text"] = pdf_text(p["pdf"]) if p["pdf"] and have_poppler else ""
         before_intro, p["intro"], how = read_opening(p["text"])
@@ -834,34 +1228,107 @@ def main(draft, library, figs_per_section, config=None, semantic=False):
         p["abstract"] = p.get("Abstract Note") or before_intro
         p["read"] = " + ".join(filter(None, ["abstract" if p["abstract"] else "", how])) or "title only"
 
-    sim = similarity(bodies, [" ".join([*(p.get(k) or "" for k in PAPER_FIELDS), p["abstract"], p["intro"]])
-                              for p in papers])
-    # Raw scores shift with draft length and library, so papers are rated
-    # relative to the best-matching paper rather than on an absolute number.
-    sim, method = sim / (float(sim.max()) or 1.0), "words"
-    embed = None
-    if semantic:
-        print("Loading the local model (the first run downloads about 840 MB)...")
-        embed = load_specter()
-    if embed:
-        # the model reads about 400 words at a time, so abstract and introduction go in separately
-        by_abstract = semantic_similarity(embed, sections, [(p["Title"], p["abstract"]) for p in papers])
-        by_intro = semantic_similarity(embed, sections, [(p["Title"], brief(p["intro"], CHUNK_WORDS)) for p in papers])
-        sim = (sim + np.maximum(by_abstract, by_intro)) / 2
-        method = "words+meaning"
-    for p, row in zip(papers, sim):
-        p["sims"], p["pct"] = row, float(row.max())
-        p["section"] = sections[row.argmax()][0]
-        p["rated_by"], p["reason"] = method, ""
-        p["corr"], p["license"], p["emails"], p["email_how"] = [], None, [], ""
+    no_pdf = sum(1 for p in papers if not p["pdf"])
+    title_only = np.array([p["read"] == "title only" for p in papers])
+    thin = ""
+    if 2 * no_pdf >= len(papers) or 3 * int(title_only.sum()) >= len(papers):
+        thin = (f"{no_pdf} of {len(papers)} papers have no PDF on this computer and {int(title_only.sum())} have "
+                "neither a PDF nor an abstract. Figures can only come from papers with a PDF, and a paper "
+                "judged on its title alone is rated less reliably.")
+        print("Note: " + thin)
+
+    tell("load", len(papers), len(papers))
+    tell("words", 0, 1)
+    words_sim = np.clip(similarity(bodies, [" ".join([*(p.get(k) or "" for k in PAPER_FIELDS), p["abstract"], p["intro"]])
+                                            for p in papers]) / WORD_FULL, 0, 1)
+    tell("words", 1, 1)
+
+    def rate(with_model):
+        """Score every paper by words, plus meaning if asked; return the local model's reader if it was used."""
+        sim, method, embed = words_sim.copy(), "words", None
+        if with_model:
+            tell("meaning", 0, 1)
+            print("Loading the local model..." if (APP_DIR / "models" / "specter2_base").is_dir()
+                  else "Loading the local model (the first run downloads about 840 MB)...")
+            embed = load_specter()
+        if embed:
+            # the model reads about 400 words at a time, so abstract and introduction go in separately
+            texts, read = 2 * (len(papers) + len(section_chunks(sections)[0])), [0]
+
+            def on_batch(count):
+                read[0] += count
+                tell("meaning", read[0], texts)
+
+            by_abstract = semantic_similarity(embed, sections, [(p["Title"], p["abstract"]) for p in papers],
+                                              on_batch if progress else None)
+            by_intro = semantic_similarity(embed, sections, [(p["Title"], brief(p["intro"], CHUNK_WORDS)) for p in papers],
+                                           on_batch if progress else None)
+            meaning = np.maximum(by_abstract, by_intro)
+            sim = (1 - MEANING_WEIGHT) * sim + MEANING_WEIGHT * meaning
+            sim[title_only] = meaning[title_only]  # the few words of a title overlap by chance: trust the meaning only
+            method = "words+meaning"
+        else:  # by word overlap alone a title can never make a paper a match: it goes to "check by hand"
+            sim[title_only] = np.minimum(sim[title_only], MEDIUM - 0.01)
+        if with_model and recheck and (score := reranker()):
+            import rerank
+
+            print(f"Re-checking each section's top {rerank.TOP_K} papers with the reranker...")
+            done = [0]
+
+            def on_pairs(count):
+                done[0] += count
+                tell("rerank", done[0], expected[0])
+
+            expected = [len(sections) * min(rerank.TOP_K, len(papers)) * rerank.CHUNKS_PER_PAIR]
+            tell("rerank", 0, expected[0])
+            docs = [(p["Title"], p["abstract"] or brief(p["intro"], rerank.DOC_WORDS)) for p in papers]
+            checked = rerank.rerank_matrix(score, sections, docs, sim, embed, on_batch=on_pairs if progress else None)
+            before = sim.copy()
+            sim = rerank.blend(sim, checked)
+            sim[title_only] = before[title_only]  # a bare title gives the reranker too little to judge
+            tell("rerank", expected[0], expected[0])
+            method += "+rerank"
+        for p, row in zip(papers, sim):
+            p["sims"], p["pct"] = row, float(row.max())
+            p["fits"] = row >= MEDIUM  # sections this paper suits, before any AI rating replaces the scores
+            p["section"] = sections[row.argmax()][0]
+            p["rated_by"], p["reason"] = method, ""
+            # the local model's own rating, kept beside the AI's when AI assist rates the paper afterwards
+            p["local_pct"], p["local_sims"] = (float(row.max()), row.copy()) if embed else (None, None)
+            p["corr"], p["license"], p["emails"], p["email_how"] = [], None, [], ""
+        return embed
+
+    loaded = []
+
+    def reranker():
+        """The reranker's scorer, loaded once per run; None in the lite edition or if it cannot be loaded."""
+        if not loaded:
+            import rerank
+
+            print("Loading the reranker...")
+            loaded.append(rerank.load() if rerank.available() else None)
+        return loaded[0]
+
+    if recheck is None:  # by default the reranker re-checks whenever the local model runs and it is installed
+        import rerank
+
+        recheck = rerank.available()
+    recheck = bool(recheck and semantic)  # the reranker is part of the local model's work: off with it
+    # The local model always rates the papers when it is on; with AI assist on as well, the AI's rating
+    # decides the match and the local model's is shown beside it.
+    embed = rate(semantic)
+    ai_rated = 0
     if config:
         print(f"AI mode on: sending draft excerpts, abstracts and captions to {config[0]} "
               f"(model {config[1]})")
-        rated = ai_rate_papers(config, sections, papers)
-        print(f"  AI rated {rated}/{len(papers)} papers; the rest keep their word-match rating")
-        if not rated:
-            print("  AI gave no usable ratings: continuing without AI")
+        ai_rated = ai_rate_papers(config, sections, papers, (lambda done, total: tell("ai", done, total)) if progress else None)
+        print(f"  AI rated {ai_rated}/{len(papers)} papers; the rest keep their word-match rating")
+        if not ai_rated:
+            print("  AI gave no usable ratings: continuing without AI"
+                  + (", with the local model's ratings" if embed else ""))
             config = None
+        else:
+            tell("ai", len(papers), len(papers))
     for p in papers:
         p["cat"] = category(p["pct"], p["read"] != "title only")
     papers.sort(key=lambda p: -p["pct"])
@@ -869,33 +1336,69 @@ def main(draft, library, figs_per_section, config=None, semantic=False):
     shortlist = cats["strong"] + cats["possible"]
     find_citations(sections, references, papers)
     cited = sum(1 for p in papers if p["cited_in"] or p["in_refs"])
+    suits = [sum(1 for p in papers if p["sims"][j] >= MEDIUM) for j in range(len(sections))]  # papers per section
+    tell("matched", 1, 1, matches=len(shortlist), papers=len(papers),
+         sections=[(heading, count) for (heading, _), count in zip(sections, suits)])
 
     print(f"Looking up {len(shortlist)} strong/possible matches on OpenAlex and in their PDFs...")
     figures = []  # (paper, fig_no, page_no, caption)
-    for p in shortlist:
+    fig_steps = len(shortlist) + len(sections)
+    for i, p in enumerate(shortlist):
+        tell("figs", i, fig_steps, picked=0)
         p["corr"], p["license"] = openalex(p.get("DOI"))
         p["emails"], p["email_how"] = find_emails(p["text"], p["corr"])
         figures += [(p, *c) for c in find_captions(p["text"])]
-    fig_sim = similarity(bodies, [f"{cap} {p['Title']}" for p, _, _, cap in figures]) if figures else []
+    # the paper's own sentences about each figure ("Fig. 3 shows ..."): shown to the user and read by the
+    # reranker; word matching still ranks on the caption alone, which did better on the benchmark
+    mentions = [find_mentions(p["text"], fig_no, cap) for p, fig_no, _, cap in figures]
+    fig_texts = [f"{cap} {said}".strip() for (_, _, _, cap), said in zip(figures, mentions)]
+    fig_sim = similarity(bodies, [cap for _, _, _, cap in figures]) if figures else []
+    fig_checked, fig_where = None, {}
+    if figures and recheck and (score := reranker()):
+        import rerank
+
+        # only figures from papers that suit the section are re-checked there, the closest by words first
+        suits = np.array([[p["fits"][j] or p["sims"][j] >= MEDIUM for j in range(len(sections))] for p, *_ in figures])
+        first = np.where(suits & (fig_sim >= FIG_MIN / 2), fig_sim, -np.inf)
+        for j, (heading, _) in enumerate(sections):
+            if NO_FIGURES.match(heading):
+                first[:, j] = -np.inf
+        if np.isfinite(first).any():
+            print("Re-checking the best figure captions for each section with the reranker...")
+            fig_checked = rerank.rerank_matrix(score, sections, [(f"Figure {n}", t) for (_, n, _, _), t in zip(figures, fig_texts)],
+                                               first, embed, top_k=rerank.FIG_TOP, best=fig_where)
 
     out = Path(library).with_name(Path(library).stem + "_report")
     out.mkdir(exist_ok=True)
+    for old in out.glob("figure*.png"):  # pictures from an earlier run of the same library would pile up
+        if re.fullmatch(r"figure\d+\.png", old.name):
+            old.unlink(missing_ok=True)
     with open(out / "papers.csv", "w", newline="", encoding="utf-8-sig") as f:  # the BOM lets Excel show accents
         w = csv.writer(f)
         w.writerow(["rank", "match", "match_pct", "rated_by", "read_before_judging", "reason", "best_section",
                     "cited_in_draft", "title", "year", "doi", "has_abstract", "has_pdf", "corresponding_author",
-                    "email", "email_basis", "license"])
+                    "email", "email_basis", "license", "found_via", "link", "local_model_pct"])
         for i, p in enumerate(papers, 1):
             where = "; ".join(sections[j][0] for j in sorted(p["cited_in"])) or ("reference list" if p["in_refs"] else "no")
             w.writerow([i, LABELS[p["cat"]], f"{p['pct']:.0%}", p["rated_by"], p["read"], p["reason"], p["section"],
                         where, p["Title"],
                         p.get("Publication Year", ""), p.get("DOI", ""),
                         "yes" if p.get("Abstract Note") else "no", "yes" if p["pdf"] else "no",
-                        "; ".join(p["corr"]), "; ".join(p["emails"]), p["email_how"], p["license"] or ""])
+                        "; ".join(p["corr"]), "; ".join(p["emails"]), p["email_how"], p["license"] or "",
+                        p.get("Found Via") or "your library", link_of(p),
+                        "" if p.get("local_pct") is None else f"{p['local_pct']:.0%}"])
+    # the strong and possible matches as references to import (all papers if none matched, so the files are never empty)
+    (out / "references.bib").write_text(bibtex(shortlist or papers), encoding="utf-8")
+    (out / "references.ris").write_text(ris(shortlist or papers), encoding="utf-8")
+    online_found = [p for p in shortlist if (p.get("Found Via") or "") not in ("", "added by link", "added PDF")]
 
     e = html.escape
-    method = (f"an AI model ({e(config[1])})" if config else
+    method = (f"an AI model ({e(config[1])})" + (", with the SPECTER2 local model's rating shown beside it" if embed else "")
+              if config else
               "word overlap plus meaning (SPECTER2 local model)" if embed else "word overlap")
+    if recheck and loaded and loaded[0]:
+        method += (", then each section's top papers re-checked by a reranker that reads the section and the "
+                   "abstract together; figures are re-checked the same way, with the sentences that discuss them")
     doc = ["<!doctype html><meta charset='utf-8'><title>CiteFilter suggestions</title><style>"
            "body{font:15px/1.5 system-ui;max-width:1000px;margin:2em auto;padding:0 1em;color:#0f172a}"
            ".fig{display:flex;gap:1em;margin:1em 0;padding:1em;border:1px solid #ccc;border-radius:6px}"
@@ -909,13 +1412,26 @@ def main(draft, library, figs_per_section, config=None, semantic=False):
            ".bar i{display:block;height:8px;background:#1a9e8f;border-radius:4px}"
            ".tag{font-size:12px;padding:1px 8px;border-radius:10px;white-space:nowrap}"
            ".new{background:#fdebc8;color:#7a4b00}.here{background:#e2e8f0;color:#475569}.else{background:#dbeafe;color:#1e40af}"
+           ".web{background:#e0f2fe;color:#075985}.added{background:#ede9fe;color:#5b21b6}"
+           ".reuse{background:#dcfce7;color:#166534}.limited{background:#fef3c7;color:#92400e}.ask{background:#fee2e2;color:#991b1b}"
            "summary{cursor:pointer;color:#475569}</style>",
            f"<h1>Suggestions for {e(Path(draft).name)}</h1>",
            "<p class='note'><b>Suggestions only. You decide what to cite.</b> Nothing has been removed: "
            "weaker matches are just listed lower.<br>"
            f"<b>Match %</b> is how similar a section is to a paper's title, abstract and introduction, measured by {method}. "
-           "It is not a probability that the paper is relevant"
-           f"{'' if config or embed else '; 100% is the best-matching paper in your library'}.</p>",
+           "It is on a fixed scale, not relative to your library, and it is not a probability that the paper is relevant.</p>",
+           ("" if shortlist else "<p class='warn'><b>No paper in this library is a good match for this draft.</b> "
+            "Every paper scored below the possible-match level, so none is suggested. "
+            "Check that this is the right library for this draft.</p>"),
+           (f"<p class='note'><b>{len(online_found)} of the matches were found online</b> and are not in your library yet "
+            "(tagged &ldquo;found online&rdquo;; the title links to the paper). Read them before citing. "
+            "<a href='references.bib'>references.bib</a> and <a href='references.ris'>references.ris</a> in this folder hold "
+            "the strong and possible matches, ready to import into Zotero.</p>" if online_found else
+            "<p><small>The strong and possible matches are also in <a href='references.bib'>references.bib</a> and "
+            "<a href='references.ris'>references.ris</a> in this folder, ready to import into Zotero.</small></p>"),
+           (f"<p><small>{e(thin)}</small></p>" if thin and not any(p.get("Found Via") for p in papers) else ""),
+           (f"<p><small>{duplicates} duplicate entr{'y was' if duplicates == 1 else 'ies were'} merged "
+            "(same DOI or title).</small></p>" if duplicates else ""),
            f"<p>{len(papers)} papers: {len(cats['strong'])} strong match (&ge;{GOOD:.0%}), "
            f"{len(cats['possible'])} possible match (&ge;{MEDIUM:.0%}), {len(cats['weak'])} weak match, "
            f"{len(cats['check'])} to check by hand. {len(figures)} figure captions found.<br>"
@@ -939,15 +1455,54 @@ def main(draft, library, figs_per_section, config=None, semantic=False):
             return "<span class='tag else'>cited elsewhere in your draft</span>"
         return "<span class='tag new'>not cited yet</span>"
 
+    def title_html(p):
+        link = link_of(p)
+        return f"<a href='{e(link)}'>{e(p['Title'])}</a>" if link.startswith(("http://", "https://")) else e(p["Title"])
+
+    def source_tag(p):
+        via = p.get("Found Via") or ""
+        if via in ("added by link", "added PDF"):
+            return " <span class='tag added'>you added it</span>"
+        return f" <span class='tag web'>found online &middot; {e(via)}</span>" if via else ""
+
     def paper_line(p, j):
         pct = p["sims"][j]
         return (f"<li><span class='pct'>{pct:.0%}</span><span class='bar'><i style='width:{pct:.0%}'></i></span>"
-                f"<span>{e(p['Title'])} <small>({e(p.get('Publication Year') or 'n.d.')}) &middot; {LABELS[level(pct)]}"
+                f"<span>{title_html(p)}{source_tag(p)} <small>({e(p.get('Publication Year') or 'n.d.')}) &middot; {LABELS[level(pct)]}"
                 f"{'' if p['read'] == 'abstract + introduction' else ' &middot; read: ' + e(p['read'])}</small> "
-                f"{cite_tag(p, j)}{'<br><small>' + e(p['reason']) + '</small>' if p['reason'] else ''}</span></li>")
+                f"{local_tag(p, j)}{cite_tag(p, j)}{'<br><small>' + e(p['reason']) + '</small>' if p['reason'] else ''}</span></li>")
 
-    thumbs, mail_bodies = {}, {}
+    def local_tag(p, j):  # with AI assist, what the local model thought of the same paper
+        if p["rated_by"] != "ai" or p.get("local_sims") is None:
+            return ""
+        return f"<span class='tag here'>local model {float(p['local_sims'][j]):.0%} here, best {p['local_pct']:.0%}</span> "
+
+    passages, owner = section_chunks(sections)
+
+    def fits_here(i, j):
+        """Where in the section the figure belongs (the passage closest to its caption) and what its paper says about it."""
+        passage = fig_where.get((i, j))
+        if not passage:  # no reranker: the passage of this section sharing most words with the caption
+            mine = [c for c, o in enumerate(owner) if o == j]
+            near = similarity([passages[c][1] for c in mine], [figures[i][3]])[0]
+            passage = passages[mine[int(np.argmax(near))]][1] if len(mine) > 1 else ""
+        score = f" ({fig_checked[i, j]:.0%} match)" if fig_checked is not None and (i, j) in fig_where else ""
+        out = (f"<p><small><b>Fits this part of your draft{score}:</b> &ldquo;{e(' '.join(passage.split()[:30]))}"
+               f"&hellip;&rdquo;</small></p>") if passage else ""
+        if mentions[i]:
+            out += f"<p><small><b>The paper says about it:</b> {e(mentions[i][:500])}</small></p>"
+        return out
+
+    def reuse_tag(p):
+        if p["license"] in FREE_LICENSES:
+            return " <span class='tag reuse'>free to reuse with credit</span>"
+        if p["license"] and p["license"].startswith("cc-"):
+            return " <span class='tag limited'>reuse limited: check the licence</span>"
+        return " <span class='tag ask'>needs permission</span>"
+
+    thumbs, mail_bodies, shown = {}, {}, []  # shown: figures suggested under each section
     for j, (heading, body) in enumerate(sections):
+        tell("figs", len(shortlist) + j, fig_steps, picked=sum(shown))
         ranked_papers = sorted(papers, key=lambda p: -p["sims"][j])
         likely = [p for p in ranked_papers if p["sims"][j] >= MEDIUM]
         weaker = [p for p in ranked_papers if p["sims"][j] < MEDIUM]
@@ -957,8 +1512,15 @@ def main(draft, library, figs_per_section, config=None, semantic=False):
         doc += [paper_line(p, j) for p in weaker]
         doc.append("</ul></details>")
         doc.append("<h3>Suggested figures</h3>")
-        ranked = [i for i in sorted(range(len(figures)), key=lambda i: -fig_sim[i][j])
-                  if fig_sim[i][j] > 0]
+        # a figure is offered only where its paper suits this section and its own caption shares enough with it;
+        # with the reranker, its verdict on caption + mentions against the draft orders and gates them instead
+        if fig_checked is not None:
+            ranked = [i for i in sorted(range(len(figures)), key=lambda i: -np.nan_to_num(fig_checked[i, j], nan=-1))
+                      if fig_checked[i, j] >= FIG_RERANK_MIN]
+        else:
+            ranked = [] if NO_FIGURES.match(heading) else [
+                i for i in sorted(range(len(figures)), key=lambda i: -fig_sim[i][j])
+                if fig_sim[i][j] >= FIG_MIN and (figures[i][0]["fits"][j] or figures[i][0]["sims"][j] >= MEDIUM)]
         top = [(i, "") for i in ranked[:figs_per_section]]
         if config and ranked:
             top = ai_pick_figures(config, heading, body, figures, ranked[:CANDIDATES],
@@ -987,26 +1549,39 @@ def main(draft, library, figs_per_section, config=None, semantic=False):
                         f"<pre>{e(draft_mail(p, fig_no, ai_body))}</pre></details>")
             doc.append(f"<div class='fig'><a href='{p['pdf'].as_uri()}#page={page_no}'>"
                        f"<img src='{stem}.png' alt='Figure {e(fig_no)}'></a><div>"
-                       f"<b>Fig. {e(fig_no)}, page {page_no}</b> <small>"
+                       f"<b>Fig. {e(fig_no)}, page {page_no}</b>{reuse_tag(p)} <small>"
                        f"{'<a href=' + chr(39) + stem + '.png' + chr(39) + '>cropped image</a>' if cropped else 'whole page shown: figure could not be isolated'}"
                        f"</small><br>{e(p['Title'])} "
                        f"<small>({e(p.get('Publication Year') or 'n.d.')}, {LABELS[p['cat']]}) {e(p.get('DOI') or '')}</small>"
                        f"<p>{e(caption[:400])}{'&hellip;' if len(caption) > 400 else ''}</p>"
                        f"{'<p><small>Why this figure: ' + e(why) + '</small></p>' if why else ''}"
+                       f"{fits_here(i, j)}"
                        f"<p><small>Corresponding author: {e(', '.join(p['corr']) or 'not identified by OpenAlex')}"
                        f"<br>Email: {e(', '.join(p['emails']) or '-')} ({e(p['email_how'])})"
                        f"<br>Licence: {e(p['license'] or 'unknown')}, {e(license_note(p['license']))}"
                        f"</small></p>{borrowed}{mail}</div></div>")
+        shown.append(len(top))
         if not top:
-            doc.append("<p><small>None found.</small></p>")
+            doc.append("<p><small>" + ("Not suggested for this kind of section." if NO_FIGURES.match(heading) else
+                                       "None: no figure in a paper that suits this section has a caption close to it.")
+                       + "</small></p>")
     for name, label in (("check", "Check by hand: no abstract and no PDF, so judged on the title only"),
                         ("weak", "Weak match in every section")):
         doc.append(f"<h2>{label}</h2><details><summary>{len(cats[name])} papers</summary><ul>")
         doc += [f"<li>{e(p['Title'])} <small>(best match {p['pct']:.0%}, {e(p['section'])})</small></li>"
                 for p in cats[name]]
         doc.append("</ul></details>")
+    tell("write", 0, 1, picked=sum(shown))
     (out / "report.html").write_text("\n".join(doc), encoding="utf-8")
+    tell("done", 1, 1, folder=str(out), matches=len(shortlist), papers=len(papers), strong=len(cats["strong"]),
+         possible=len(cats["possible"]), figures=sum(shown), ai_rated=ai_rated, online=len(online_found),
+         rated_by="ai" if config else "words+meaning" if embed else "words", local_model=bool(embed),
+         reranked=bool(recheck and loaded and loaded[0]),
+         sections=[(heading, count, figs) for (heading, _), count, figs in zip(sections, suits, shown)])
 
+    if not shortlist:
+        print("No paper in this library is a good match for this draft: every paper scored below the "
+              "possible-match level. Check that this is the right library.")
     print(f"{len(papers)} papers vs {len(sections)} sections: {len(cats['strong'])} strong match, "
           f"{len(cats['possible'])} possible, {len(cats['weak'])} weak, {len(cats['check'])} to check; "
           f"{cited} already cited in the draft")
@@ -1040,12 +1615,31 @@ def demo():
     assert not looks_like_heading("We measured the samples twice.") and not looks_like_heading("2 mm thick samples were cut and then polished") \
         and not looks_like_heading("plain short line")
     assert pdf_path({"File Attachments": "/nonexistent/a.pdf; b.html"}, "/tmp") is None
+    assert good_title("Aerodynamics of porous airfoils and wings") and not good_title("Microsoft Word - 17---yr-JAC0510_new_") \
+        and not good_title("s10854-026-17782-z") and not good_title("paper.pdf") and not good_title("Too short")
+    assert tidy_authors("Wenjie Kong, Hao Dong and Jie Wu") == "Kong, Wenjie; Dong, Hao; Wu, Jie"
+    assert tidy_authors("Kong, Wenjie") == "Kong, Wenjie" and tidy_authors("Kong et al.") == "Kong"
+    assert tidy_authors("Park, H; Lee, J") == "Park, H; Lee, J" and tidy_authors("Administrator") == "" and tidy_authors("") == ""
+    named = NAMED_FILE.match("Yuan et al. - 2021 - Microwave induced formation of SiC nanowires")
+    assert named and named.group("year") == "2021" and named.group("author") == "Yuan et al."
+    assert DOI_IN_TEXT.search("see https://doi.org/10.1007/s40145-021-0510-1. Next").group(0) == "10.1007/s40145-021-0510-1"
+    assert PRINTED_YEAR[0].search("Received: 3 May 2020 / Published online: 12 January 2021").group(1) == "2021"
+    assert PRINTED_ABSTRACT.search("Title\nAbstract: We study absorbers in detail.\nKeywords: a; b").group(1) == "We study absorbers in detail."
 
     body, refs = split_references([(True, "Intro"), (False, "text"), (True, "6. References"),
                                    (False, "[1] Kim S. Radar absorbing carbon materials. 2023."), (False, ""),
                                    (False, "[2] Lee J. doi:10.1/ABC"), (True, "Appendix"), (False, "more")])
     assert body == [(True, "Intro"), (False, "text"), (True, "Appendix"), (False, "more")] and len(refs) == 2
     assert split_references([(False, "no list here")]) == ([(False, "no list here")], [])
+    assert all(REFERENCES.match(t) for t in ("References", "9. Select References", "REFERENCES AND NOTES", "Bibliography"))
+    assert not REFERENCES.match("5.1 Uncoated references") and not REFERENCES.match("Reference materials used")
+    assert BACK_MATTER.match("7. Acknowledgements") and BACK_MATTER.match("CRediT authorship contribution statement") \
+        and not BACK_MATTER.match("Results") and not BACK_MATTER.match("Notes on the method")
+    assert NO_FIGURES.match("Abstract") and not NO_FIGURES.match("1. Introduction")
+    merged = merge_duplicates([{"Title": "A Paper", "DOI": "https://doi.org/10.1/X", "Abstract Note": "", "File Attachments": "a.pdf"},
+                               {"Title": "A paper!", "DOI": "10.1/x", "Abstract Note": "abs", "File Attachments": "b.pdf; a.pdf"},
+                               {"Title": "Another paper", "DOI": ""}])
+    assert len(merged) == 2 and merged[0]["Abstract Note"] == "abs" and merged[0]["File Attachments"] == "a.pdf; b.pdf", merged
     assert cited_numbers("as shown [1, 3-5] and [7\u20138]; not [a] or 2020") == {1, 3, 4, 5, 7, 8}
     lib = [{"Title": "Radar absorbing carbon materials", "Author": "Kim, S; Lee, J", "Publication Year": "2023"},
            {"Title": "Something on waveguides and loss", "DOI": "10.1/abc", "Author": "Lee, J", "Publication Year": "2019"},
@@ -1094,6 +1688,8 @@ def demo():
     assert find_emails("no addresses here", ["X Y"]) == ([], "not found")
     assert "no permission" in license_note("cc-by") and "publisher" in license_note(None)
     paper = {"Title": "T", "Author": "Kim, S; Lee, S", "emails": ["a@b.org"], "corr": ["Jo Bloggs"]}
+    working, said = check_llm(("http://127.0.0.1:9/v1", "m", ""), timeout=3)   # nothing listens on port 9
+    assert not working and "Could not reach" in said and "local model server" in said, said
     assert "[ARTICLE TITLE]" in MAIL_BODY and "[ARTICLE TITLE]" in MAIL_SYSTEM
     mail = draft_mail(paper, "6")
     assert "To: a@b.org" in mail and "Dear Dr. Jo Bloggs" in mail and "Kim, S et al." in mail
@@ -1104,13 +1700,13 @@ def demo():
     def fake_embed(pairs):
         degrees = [angle.get(title, 90 if "late" in text.split()[:CHUNK_STEP] else 0) for title, text in pairs]
         return np.array([[np.cos(np.radians(d)), np.sin(np.radians(d))] for d in degrees])
-    floor = SEMANTIC_FLOOR
-    globals()["SEMANTIC_FLOOR"] = 0.0
+    scale = SEMANTIC_FLOOR, SEMANTIC_FULL
+    globals()["SEMANTIC_FLOOR"], globals()["SEMANTIC_FULL"] = 0.0, 1.0
     try:
         sem = semantic_similarity(fake_embed, [("A", "x"), ("B", "y"), ("long", "w " * 260 + "late")],
                                   [("docA", ""), ("docB", ""), ("docMid", "")])
     finally:
-        globals()["SEMANTIC_FLOOR"] = floor
+        globals()["SEMANTIC_FLOOR"], globals()["SEMANTIC_FULL"] = scale
     assert sem.shape == (3, 3) and np.allclose(sem[0], [1, 0, 1]) and np.allclose(sem[1], [0, 1, 1], atol=1e-6), sem
     assert np.allclose(sem[2], [0.7071] * 3, atol=1e-3), sem
 
@@ -1168,7 +1764,7 @@ def demo():
     print("demo ok")
 
 
-if __name__ == "__main__":
+def cli(argv=None):
     for stream in (sys.stdout, sys.stderr):  # an old Windows console cannot print every character: never crash on one
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(errors="replace")
@@ -1185,7 +1781,7 @@ if __name__ == "__main__":
                                                   "prefer the file or LLM_API_KEY)")
     ai.add_argument("--llm-file", help="settings file with LLM_BASE_URL / LLM_MODEL / LLM_API_KEY "
                                        "lines (default: llm.env next to this script)")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
     if not args.library:
         demo()
         ap.print_usage()
@@ -1195,10 +1791,16 @@ if __name__ == "__main__":
         if args.llm_file and not Path(args.llm_file).is_file():
             raise SystemExit(f"--llm-file {args.llm_file} not found")
         llm_file = args.llm_file or (default_file if default_file.is_file() else None)
-        if args.library.lower().startswith("zotero") and not Path(args.library).is_file():
+        if Path(args.library).is_dir():
+            args.library = folder_library(args.library)
+        elif args.library.lower().startswith("zotero") and not Path(args.library).is_file():
             try:
                 args.library = zotero_library(args.library)
             except ZoteroError as err:
                 raise SystemExit(str(err))
         main(args.draft, args.library, args.figs,
              llm_config(args.llm_url, args.llm_model, args.llm_key, llm_file), args.semantic)
+
+
+if __name__ == "__main__":
+    cli()

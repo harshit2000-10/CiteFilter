@@ -15,3 +15,9 @@ example_report/
 logo/ui_preview.jpg
 
 .DS_Store
+
+# the local model is downloaded by setup (440 MB): not stored in git
+models/
+
+# self-test output
+selftest*.txt

@@ -2,6 +2,7 @@
 scikit-learn>=1.4
 numpy
 python-docx>=1.1
+certifi  # certificates for the internet search
 
 # Optional local model (SPECTER2, the "Match papers by meaning too" tick box).
 # setup_windows.bat installs these itself, with the CPU-only build of PyTorch:

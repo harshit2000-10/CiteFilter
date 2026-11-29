@@ -25,7 +25,7 @@ def pyinstaller_args(lite):
     data = lambda source, target: ["--add-data", f"{ROOT / source}{os.pathsep}{target}"]
     args = ["--noconfirm", "--clean", "--windowed", "--name", "CiteFilter",
             "--icon", str(ROOT / "logo" / "citefilter.ico"),
-            *data("logo", "logo"), *data("poppler", "poppler"), *data("llm.env.example", "."),
+            *data("logo", "logo"), *data("web", "web"), *data("poppler", "poppler"), *([] if lite else data("models", "models")), *data("llm.env.example", "."),
             *data("LICENSE", "."), *data("THIRD_PARTY_NOTICES.md", "."),
             "--collect-data", "docx"]
     if lite:

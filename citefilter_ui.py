@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""CiteFilter desktop window: pick a draft and a Zotero CSV, run, open the report.
+"""CiteFilter desktop window: pick a draft and your papers, run, open the report.
 
 Start:  Windows: double-click CiteFilter.bat (after setup_windows.bat) or the installed CiteFilter
         any system: python3 citefilter_ui.py
-All the work is done by zotero_filter.py; this file is only the window.
+All the work is done by zotero_filter.py. The window itself is a web page shown in its own
+browser window (citefilter_web.py and ./web); the plainer Tk window in this file is used when
+that cannot start, or when started with --classic.
 """
 import contextlib
 import importlib
@@ -131,17 +133,18 @@ class App:
 
         files = self.card(body, "Your files")
         files.columnconfigure(0, weight=1)
-        self.field(files, 0, "Your draft, research or review article  (.docx, .md, .tex, .txt)", self.draft, span=2, browse=DRAFT_TYPES)
-        self.field(files, 2, "Zotero library  (load it from Zotero, or browse to a CSV export)", self.library,
-                   browse=CSV_TYPES)
+        self.field(files, 0, "Your draft, research or review article  (.docx, .md, .tex, .txt)", self.draft, span=3, browse=DRAFT_TYPES)
+        self.field(files, 2, "Your papers  (load them from Zotero, pick a Zotero CSV export, or pick a folder of PDF files)",
+                   self.library, browse=CSV_TYPES, browse_text="CSV file…", browse_column=2)
         RoundButton(files, "From Zotero…", self.pick_zotero, self.f_body).grid(row=3, column=1, padx=(10, 0))
+        RoundButton(files, "PDF folder…", self.pick_folder, self.f_body).grid(row=3, column=3, padx=(10, 0))
         row = tk.Frame(files, bg=CARD)
-        row.grid(row=4, column=0, columnspan=3, sticky="w", pady=(12, 0))
+        row.grid(row=4, column=0, columnspan=4, sticky="w", pady=(12, 0))
         tk.Label(row, text="Figures suggested per section", font=self.f_body, bg=CARD, fg=TEXT).pack(side="left")
         ttk.Spinbox(row, from_=1, to=10, width=4, textvariable=self.figs, font=self.f_body).pack(side="left", padx=10)
 
         ttk.Checkbutton(files, text="Match papers by meaning too  (SPECTER2 local model: runs on this computer, nothing is sent out)",
-                        variable=self.semantic).grid(row=5, column=0, columnspan=3, sticky="w", pady=(10, 0))
+                        variable=self.semantic).grid(row=5, column=0, columnspan=4, sticky="w", pady=(10, 0))
 
         ai = self.card(body, "AI assist", "Optional")
         RoundButton(ai.head, "Settings…", self.ai_settings, self.f_small, height=28).pack(side="right")
@@ -170,7 +173,7 @@ class App:
                            bg=FIELD, fg=TEXT, font=(MONO, max(8, round(11 * FONT_SCALE))), padx=12, pady=10,
                            highlightthickness=1, highlightbackground=BORDER, highlightcolor=BORDER)
         self.log.pack(fill="both", expand=True)
-        self.say("Pick your draft and your Zotero library, then press Run.\n")
+        self.say("Pick your draft and your papers (from Zotero, a CSV export, or a folder of PDFs), then press Run.\n")
 
         self.fit(place=True)
         root.after(100, self.poll)
@@ -249,15 +252,26 @@ class App:
         inner.head = head  # lets a caller put its own control in the heading row
         return inner
 
-    def field(self, parent, row, label, var, column=0, span=1, pad=(0, 0), show="", browse=None):
+    def field(self, parent, row, label, var, column=0, span=1, pad=(0, 0), show="", browse=None,
+              browse_text="Browse…", browse_column=3):
         """Small label above a text box, with an optional Browse button beside it."""
         tk.Label(parent, text=label, font=self.f_small, bg=CARD, fg=MUTED).grid(
-            row=row, column=column, columnspan=span, sticky="w", padx=pad, pady=(8, 3))
+            row=row, column=column, columnspan=max(span, 4 if browse else span), sticky="w", padx=pad, pady=(8, 3))
         ttk.Entry(parent, textvariable=var, show=show, font=self.f_body, width=30).grid(
             row=row + 1, column=column, columnspan=span, sticky="ew", padx=pad)
-        if browse:  # always in the third column, so a row may put one more button in the second
-            RoundButton(parent, "Browse…", lambda: var.set(filedialog.askopenfilename(filetypes=browse) or var.get()),
-                        self.f_body).grid(row=row + 1, column=2, padx=(10, 0))
+        if browse:  # in the last column unless the row has more buttons to fit beside it
+            RoundButton(parent, browse_text, lambda: var.set(filedialog.askopenfilename(filetypes=browse) or var.get()),
+                        self.f_body).grid(row=row + 1, column=browse_column, padx=(10, 0))
+
+    def pick_folder(self):
+        """Use a folder of PDF files as the library: every PDF in it and its subfolders is read on Run."""
+        folder = filedialog.askdirectory(title="Folder that holds your papers (PDF files)", mustexist=True)
+        if not folder:
+            return
+        self.library.set(folder)
+        count = sum(1 for f in Path(folder).rglob("*") if f.suffix.lower() == ".pdf")
+        self.say(f"\nFolder chosen: {count} PDF file{'s' if count != 1 else ''} in it and its subfolders. "
+                 "Press Run to read them.\n")
 
     def pick_zotero(self):
         """Ask a running Zotero for its collections, then load the chosen one."""
@@ -326,9 +340,10 @@ class App:
     def run(self):
         draft, library = self.draft.get().strip(), self.library.get().strip()
         url, model, key = self.url.get().strip().rstrip("/"), self.model.get().strip(), self.key.get().strip()
-        for label, path in (("Draft", draft), ("Zotero library", library)):
-            if not Path(path).is_file():
-                return self.say(f"\n{label}: file not found. Use Browse to pick it.\n")
+        if not Path(draft).is_file():
+            return self.say("\nDraft: file not found. Use Browse to pick it.\n")
+        if not library or not (Path(library).is_file() or Path(library).is_dir()):
+            return self.say("\nPapers: file or folder not found. Use From Zotero, CSV file or PDF folder to pick them.\n")
         try:
             figs = max(1, int(self.figs.get()))
         except (tk.TclError, ValueError):
@@ -353,6 +368,8 @@ class App:
         """Runs in a background thread: never touches widgets, only the queue."""
         try:
             with contextlib.redirect_stdout(QueueWriter(self.events)):
+                if Path(library).is_dir():  # a folder of PDFs: read them into a library first
+                    library = core.folder_library(library)
                 out = core.main(draft, library, figs, config, semantic)
             self.events.put(("done", out))
         except (Exception, SystemExit) as err:  # show any failure in the window, keep it open
@@ -387,6 +404,14 @@ def selftest(report):
             core.demo()
         lines += [printed.getvalue().strip(), f"version {core.VERSION}", f"pdftotext: {core.tool('pdftotext')}"]
         ok = bool(core.tool("pdftotext") and core.tool("pdftoppm"))
+        import online
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            online.demo()
+        lines += [printed.getvalue().strip(), f"certificates for the internet search: {bool(online.certifi_context())}"]
+        import library
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            library.demo()
+        lines.append(printed.getvalue().strip())
     except Exception as err:
         lines, ok = lines + [f"FAILED: {type(err).__name__}: {err}"], False
     for name in ("torch", "transformers", "adapters"):  # only in the full edition
@@ -403,8 +428,26 @@ def main():
     for stream in ("stdout", "stderr"):  # a windowed app has no console, but libraries still write to these
         if getattr(sys, stream) is None:
             setattr(sys, stream, open(os.devnull, "w"))
+    if "--cli" in sys.argv:  # run the command-line tool from the packaged app: CiteFilter.exe --cli LOGFILE draft library ...
+        log, args = sys.argv[sys.argv.index("--cli") + 1], sys.argv[sys.argv.index("--cli") + 2:]
+        code = 0
+        with open(log, "w", encoding="utf-8", errors="replace") as out, \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            try:
+                core.cli(args)
+            except SystemExit as err:
+                code = err.code if isinstance(err.code, int) else (print(err.code) or 1)
+            except Exception:
+                import traceback
+                traceback.print_exc()
+                code = 1
+        sys.exit(code)
     if "--selftest" in sys.argv:
         selftest((sys.argv[sys.argv.index("--selftest") + 1:] or ["selftest.txt"])[0])
+    if "--webtest" in sys.argv:  # the same for the web window's page and server
+        import citefilter_web
+
+        citefilter_web.webtest((sys.argv[sys.argv.index("--webtest") + 1:] or ["webtest.txt"])[0])
     if sys.platform == "win32":
         import ctypes
 
@@ -412,6 +455,14 @@ def main():
             ctypes.windll.shcore.SetProcessDpiAwareness(1)  # sharp text on high-resolution screens
         with contextlib.suppress(Exception):
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("CiteFilter")  # own taskbar icon
+    if "--classic" not in sys.argv:  # the window is a web page (citefilter_web.py); the one below is the fallback
+        try:
+            import citefilter_web
+
+            if citefilter_web.main():
+                return
+        except Exception:  # anything wrong with the web window must not leave the user without the app
+            pass
     window = tk.Tk()
     App(window)
     window.mainloop()

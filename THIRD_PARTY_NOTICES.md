@@ -31,3 +31,9 @@ build scripts are available.
 ## Services
 
 **OpenAlex** (<https://openalex.org/>) for corresponding authors and licences; its data is CC0.
+
+## IBM Plex Sans and IBM Plex Mono (fonts of the app window)
+
+The files `web/IBMPlexSans.woff2` and `web/IBMPlexMono.woff2` are the Latin subsets of IBM Plex,
+Copyright © IBM Corp., licensed under the SIL Open Font License, Version 1.1
+(https://openfontlicense.org). "Plex" is a Reserved Font Name of IBM Corp.
