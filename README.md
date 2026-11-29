@@ -1,4 +1,4 @@
-<p align="center"><img src="logo/citefilter_logo.svg" alt="CiteFilter" width="520"></p>
+<p align="center"><img src="logo/citefilter_logo.svg" alt="CiteFilter" width="570"></p>
 
 # CiteFilter
 
