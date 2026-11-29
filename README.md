@@ -22,6 +22,26 @@ Windows shows a SmartScreen warning because the installer is not code-signed: cl
 
 **See it working first:** the [results page](results/README.md) has an example report and the accuracy benchmark.
 
+## Screenshots
+
+**Set up:** add your draft, pick where your papers come from (Zotero, a CSV export, a PDF folder,
+My Library or an internet search) and choose the options.
+
+<p align="center"><img src="docs/screenshots/setup.jpg" alt="CiteFilter set-up screen: draft, papers from My Library, and options such as the local model, internet search and AI assist" width="820"></p>
+
+**Results:** how many papers and figures fit each section of the draft. The full report opens in your browser,
+and the matches can be exported to Zotero, Mendeley, EndNote or Overleaf.
+
+<p align="center"><img src="docs/screenshots/results.jpg" alt="CiteFilter results screen: papers and figures suggested for each section, with buttons to open the report and export BibTeX or RIS" width="820"></p>
+
+**My Library:** keep papers, PDFs and links on your own computer, grouped into projects, and run CiteFilter on
+one project.
+
+<p align="center"><img src="docs/screenshots/library.jpg" alt="CiteFilter My Library page: papers with their projects, PDF buttons, search and a project list" width="820"></p>
+
+The screenshots come from the [example run](results/README.md#example-report): 15 openly licensed arXiv papers
+on microwave absorbers, against a short example draft.
+
 ## What it does
 
 - **Papers per section** with a match %, after reading each paper's abstract and introduction.
