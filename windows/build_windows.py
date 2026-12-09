@@ -32,7 +32,8 @@ def pyinstaller_args(lite):
         for package in MODEL_PACKAGES:
             args += ["--exclude-module", package]
     else:
-        for package in ("transformers", "sentence_transformers", "tokenizers"):
+        # kernels (a dependency of transformers 5) reads a JSON file of its own at import: pack its data too
+        for package in ("transformers", "sentence_transformers", "tokenizers", "kernels"):
             args += ["--collect-all", package]
         for package in METADATA:
             args += ["--copy-metadata", package]
