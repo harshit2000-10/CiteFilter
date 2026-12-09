@@ -4,7 +4,7 @@
 [Setup]
 AppId={{3C489FBB-9F08-4F5F-928D-A36EDAF0A0A6}
 AppName=CiteFilter
-AppVersion=1.2.1
+AppVersion=1.2.2
 AppPublisher=CiteFilter
 DefaultDirName={autopf}\CiteFilter
 DefaultGroupName=CiteFilter

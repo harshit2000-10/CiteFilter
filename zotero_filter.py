@@ -69,7 +69,7 @@ import numpy as np
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 
-VERSION = "1.2.1"
+VERSION = "1.2.2"
 APP_DIR = Path(__file__).parent  # also where a packaged app keeps its bundled files
 GOOD, MEDIUM = 0.6, 0.4  # match % from which a paper is a strong / possible match
 LABELS = {"strong": "strong match", "possible": "possible match", "weak": "weak match",
