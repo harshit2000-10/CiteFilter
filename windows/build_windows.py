@@ -16,9 +16,20 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 PYTHON = ROOT / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 MODEL_PACKAGES = ("torch", "transformers", "sentence_transformers", "tokenizers")
-# transformers checks the installed version of these at start-up, so their metadata must be packed too
+# transformers checks the installed version of these at start-up, so their metadata must be packed too.
+# Only those installed in .venv are packed: the list changes between transformers versions (5 dropped requests).
 METADATA = ("torch", "transformers", "sentence-transformers", "tokenizers", "huggingface-hub", "safetensors", "regex",
-            "requests", "packaging", "filelock", "numpy", "tqdm", "pyyaml")
+            "requests", "packaging", "filelock", "numpy", "tqdm", "pyyaml", "kernels")
+
+
+def installed(names):
+    """The names among these that are installed in .venv (this script itself may run under another Python)."""
+    script = ("import sys, importlib.metadata as m\n"
+              "for n in sys.argv[1:]:\n"
+              "    try:\n        m.distribution(n); print(n)\n"
+              "    except m.PackageNotFoundError:\n        pass\n")
+    found = subprocess.run([str(PYTHON), "-c", script, *names], capture_output=True, text=True, check=True).stdout.split()
+    return [n for n in names if n in found]
 
 
 def pyinstaller_args(lite):
@@ -35,7 +46,7 @@ def pyinstaller_args(lite):
         # kernels (a dependency of transformers 5) reads a JSON file of its own at import: pack its data too
         for package in ("transformers", "sentence_transformers", "tokenizers", "kernels"):
             args += ["--collect-all", package]
-        for package in METADATA:
+        for package in installed(METADATA):
             args += ["--copy-metadata", package]
     return [*args, str(ROOT / "citefilter_ui.py")]
 
