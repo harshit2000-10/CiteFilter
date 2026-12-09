@@ -1,6 +1,6 @@
 # Results
 
-Two kinds of results for CiteFilter 1.2.0:
+Two kinds of results for CiteFilter 1.2.1:
 
 1. **[Accuracy benchmark](#accuracy-benchmark)**: how well it finds the papers a real article cites, in 8 fields.
 2. **[Example report](#example-report)**: one full run on a short draft about microwave absorbers, with the report it writes.
