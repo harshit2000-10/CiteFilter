@@ -74,12 +74,12 @@ def main(args):
     step(2, "libraries: scikit-learn, python-docx (about 250 MB)")
     pip("-r", str(ROOT / "requirements.txt"))
 
-    step(3, "local model libraries: PyTorch CPU build, adapters (about 1 GB)")
+    step(3, "local model libraries: PyTorch CPU build, sentence-transformers (about 1 GB)")
     if lite:
         print("    skipped (lite). The 'Match papers by meaning too' box will fall back to word matching.")
     else:
         pip("torch", "--index-url", "https://download.pytorch.org/whl/cpu")
-        pip("adapters")
+        pip("sentence-transformers>=5.6")
 
     step(4, "Poppler PDF tools (about 45 MB download)")
     print(f"    ready in {install_poppler()}")

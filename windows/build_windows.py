@@ -3,7 +3,7 @@
 Run it through build_windows.bat, after setup_windows.bat has finished and CiteFilter.bat works.
 
     build_windows.bat          full edition (local model libraries inside; large)
-    build_windows.bat lite     without PyTorch, transformers and adapters
+    build_windows.bat lite     without PyTorch, transformers and sentence-transformers
 
 The installer step needs Inno Setup (free): https://jrsoftware.org/isdl.php
 """
@@ -15,9 +15,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 PYTHON = ROOT / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
-MODEL_PACKAGES = ("torch", "transformers", "adapters", "tokenizers")
+MODEL_PACKAGES = ("torch", "transformers", "sentence_transformers", "tokenizers")
 # transformers checks the installed version of these at start-up, so their metadata must be packed too
-METADATA = ("torch", "transformers", "adapters", "tokenizers", "huggingface-hub", "safetensors", "regex",
+METADATA = ("torch", "transformers", "sentence-transformers", "tokenizers", "huggingface-hub", "safetensors", "regex",
             "requests", "packaging", "filelock", "numpy", "tqdm", "pyyaml")
 
 
@@ -32,7 +32,7 @@ def pyinstaller_args(lite):
         for package in MODEL_PACKAGES:
             args += ["--exclude-module", package]
     else:
-        for package in ("transformers", "adapters", "tokenizers"):
+        for package in ("transformers", "sentence_transformers", "tokenizers"):
             args += ["--collect-all", package]
         for package in METADATA:
             args += ["--copy-metadata", package]
@@ -40,17 +40,23 @@ def pyinstaller_args(lite):
 
 
 # the full edition ships the local model so it works offline; models/ is not in git, so fetch it when missing
-MODELS = {"specter2_base": ("allenai/specter2_base", ["config.json", "pytorch_model.bin", "special_tokens_map.json",
-                                                     "tokenizer_config.json", "tokenizer.json", "vocab.txt"]),
-          "specter2_adapter": ("allenai/specter2", ["adapter_config.json", "pytorch_adapter.bin", "README.md"])}
+MODELS = {"specter3_base": ("allenai/specter3-base", ["config.json", "config_sentence_transformers.json", "modules.json",
+                                                     "sentence_bert_config.json", "1_Pooling/config.json",
+                                                     "model.safetensors", "tokenizer.json", "tokenizer_config.json",
+                                                     "README.md"])}
+OLD_MODELS = ("specter2_base", "specter2_adapter")  # SPECTER2, used up to version 1.1.1: not shipped any more
 
 
 def fetch_models():
     missing = [name for name, (_, files) in MODELS.items()
                if not all((ROOT / "models" / name / f).is_file() for f in files)]
+    for name in OLD_MODELS:
+        if (ROOT / "models" / name).is_dir():
+            print(f"      removing the old model folder models\\{name}", flush=True)
+            shutil.rmtree(ROOT / "models" / name)
     if not missing:
         return
-    print(f"      downloading the local model ({', '.join(missing)}, about 440 MB)", flush=True)
+    print(f"      downloading the local model ({', '.join(missing)}, about 1.2 GB)", flush=True)
     script = ("import sys\nfrom huggingface_hub import hf_hub_download\n"
               "repo, folder, *files = sys.argv[1:]\n"
               "for f in files:\n    hf_hub_download(repo, f, local_dir=folder)\n")

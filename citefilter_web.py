@@ -39,7 +39,7 @@ DRAFT_TYPES = [("Drafts", " ".join("*" + t for t in core.DRAFT_TYPES)), ("All fi
 CSV_TYPES = [("Zotero CSV export", "*.csv"), ("All files", "*.*")]
 # The steps the page shows, with a rough share of the run each one takes (the bar moves by these).
 STEPS = (("online", "Searching the internet", 22), ("read", "Reading your draft", 7), ("split", "Finding sections", 6), ("load", "Loading your papers", 15),
-         ("words", "Matching by words", 24), ("meaning", "Matching by meaning (SPECTER2)", 26),
+         ("words", "Matching by words", 24), ("meaning", "Matching by meaning (SPECTER3-base)", 26),
          ("rerank", "Re-checking top matches (reranker)", 18),
          ("ai", "Rating papers with AI", 26), ("figs", "Picking figures", 14), ("write", "Writing report and table", 8))
 WEIGHT = {step: weight for step, _, weight in STEPS}
@@ -418,11 +418,11 @@ class Session:
 
 
 def local_model_ready():
-    """True when the SPECTER2 libraries are installed (the full edition); the lite edition has none."""
+    """True when the local model libraries are installed (the full edition); the lite edition has none."""
     import importlib.util
 
     try:
-        return all(name in sys.modules or importlib.util.find_spec(name) for name in ("torch", "adapters"))
+        return all(name in sys.modules or importlib.util.find_spec(name) for name in ("torch", "sentence_transformers"))
     except (ImportError, ValueError):  # a half-installed package: treat it as missing
         return False
 

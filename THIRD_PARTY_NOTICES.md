@@ -22,11 +22,13 @@ build scripts are available.
 | python-docx | MIT |
 | lxml | BSD 3-clause |
 | PyTorch (full edition) | BSD 3-clause |
-| transformers, adapters, tokenizers, safetensors, huggingface_hub (full edition) | Apache 2.0 |
+| transformers, sentence-transformers, tokenizers, safetensors, huggingface_hub (full edition) | Apache 2.0 |
 
-## Downloaded when used, not included
+## Local model (included in the full edition; downloaded on first use when run from source)
 
-**SPECTER2** model files from the Allen Institute for AI (<https://huggingface.co/allenai/specter2>), Apache 2.0.
+**SPECTER3-base** model files from the Allen Institute for AI (<https://huggingface.co/allenai/specter3-base>),
+Apache 2.0. Its model card notes it is intended for research and educational use in line with Ai2's
+Responsible Use Guidelines.
 
 ## Services
 

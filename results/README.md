@@ -1,6 +1,6 @@
 # Results
 
-Two kinds of results for CiteFilter 1.1.1:
+Two kinds of results for CiteFilter 1.2.0:
 
 1. **[Accuracy benchmark](#accuracy-benchmark)**: how well it finds the papers a real article cites, in 8 fields.
 2. **[Example report](#example-report)**: one full run on a short draft about microwave absorbers, with the report it writes.
@@ -30,37 +30,47 @@ The benchmark can be rebuilt and re-run with [`tools/citation_benchmark.py`](../
 
 ### Overall (mean of 8 articles)
 
+Run in December 2026, when version 1.2 replaced the SPECTER2 local model with SPECTER3-base. Both models were
+scored on the same freshly downloaded candidates.
+
 | Method | AP | R-prec | P@20 |
 |---|---|---|---|
-| Word overlap only | **0.610** | **0.548** | 0.675 |
-| Local model (SPECTER2) only | 0.406 | 0.348 | 0.419 |
-| Words 50% + local model 50% (version 1.0) | 0.514 | 0.478 | 0.569 |
-| **Words 85% + local model 15% (shipped in 1.1)** | 0.589 | 0.537 | **0.694** |
-| Best reranker blend (ms-marco-MiniLM-L-6-v2, 15%) | 0.593 | 0.531 | **0.694** |
-| Rerankers alone (3 models tested) | 0.46 to 0.50 | 0.42 to 0.46 | 0.44 to 0.51 |
+| Word overlap only | **0.586** | **0.525** | 0.669 |
+| Local model SPECTER2 only (up to 1.1) | 0.400 | 0.330 | 0.400 |
+| Local model SPECTER3-base only | 0.531 | 0.482 | 0.631 |
+| Words 85% + SPECTER2 15% (shipped in 1.1) | 0.567 | 0.518 | 0.644 |
+| **Words 85% + SPECTER3-base 15% (shipped in 1.2)** | 0.578 | 0.524 | 0.669 |
+| Words 70% + SPECTER3-base 30% | 0.570 | **0.525** | **0.681** |
 
 What this shows:
 
 - **Word overlap is the strongest single signal** for finding cited papers, because citing papers share their
   specific terms.
-- **The local model helps most on the first page:** at 15% it gives the best P@20 (0.694), at a small cost in AP.
-  At 50% (version 1.0) it hurt every measure, which is why 1.1 lowered it.
-- **Rerankers were not worth shipping:** three cross-encoder rerankers (ms-marco-MiniLM-L-6-v2,
-  mxbai-rerank-xsmall-v1, bge-reranker-base) ranked worse alone. Lightly blended, the best one only tied the
-  shipped setting while making runs much slower (3 to 12 paper-section pairs a second on a CPU).
+- **SPECTER3-base is a much better local model than SPECTER2:** on its own it scores AP 0.531 against 0.400, and it
+  is better on 7 of the 8 articles. In the shipped blend the gain is small (AP 0.578 against 0.567, P@20 0.669
+  against 0.644), because words still lead the ranking.
+- **It is slower:** on a laptop CPU it reads about 0.5 texts a second, against 3 for SPECTER2, so a first run on a
+  few hundred papers takes several minutes. Repeat runs reuse the cached results.
+- Sending SPECTER3 the draft's sections with its query instruction helped a little (AP +0.007); reading sections in
+  2,000-word pieces instead of 300-word ones did worse (0.492 alone).
 
-### Per article (shipped setting: words 85% + local model 15%)
+An earlier run (November 2026, the same articles with OpenAlex's candidate lists of that time) gave: words 0.610,
+words and SPECTER2 50/50 (version 1.0) 0.514, words 85% + SPECTER2 15% 0.589. Rerankers did not pay off: three
+cross-encoders (ms-marco-MiniLM-L-6-v2, mxbai-rerank-xsmall-v1, bge-reranker-base) scored 0.46 to 0.50 alone, and
+the best blend (MiniLM, 15%) only reached 0.593 while making runs much slower, so none is shipped.
+
+### Per article (shipped setting: words 85% + SPECTER3-base 15%)
 
 | Field | Article (arXiv) | Cited / candidates | Words AP | Local model AP | **Shipped AP** | R-prec | P@20 |
 |---|---|---|---|---|---|---|---|
-| Coral reefs | [2309.12804](https://arxiv.org/abs/2309.12804) | 37 / 111 | 0.44 | 0.28 | **0.39** | 0.41 | 0.40 |
-| Exoplanet atmospheres | [2503.03931](https://arxiv.org/abs/2503.03931) | 45 / 135 | 0.72 | 0.33 | **0.65** | 0.51 | 0.80 |
-| Graphene thermal transport | [2108.08409](https://arxiv.org/abs/2108.08409) | 84 / 252 | 0.68 | 0.56 | **0.69** | 0.63 | 0.80 |
-| Lithium-ion battery degradation | [2112.02037](https://arxiv.org/abs/2112.02037) | 33 / 99 | 0.63 | 0.39 | **0.60** | 0.61 | 0.70 |
-| Medical image segmentation | [2012.04885](https://arxiv.org/abs/2012.04885) | 23 / 69 | 0.53 | 0.33 | **0.47** | 0.48 | 0.45 |
-| Microwave and acoustic absorbers | [2203.07036](https://arxiv.org/abs/2203.07036) | 111 / 290 | 0.60 | 0.50 | **0.59** | 0.51 | 0.90 |
-| Perovskite solar cells | [2403.16988](https://arxiv.org/abs/2403.16988) | 48 / 144 | 0.70 | 0.40 | **0.71** | 0.62 | 0.75 |
-| Retrieval-augmented language models | [2302.00083](https://arxiv.org/abs/2302.00083) | 42 / 126 | 0.59 | 0.46 | **0.61** | 0.52 | 0.75 |
+| Coral reefs | [2309.12804](https://arxiv.org/abs/2309.12804) | 37 / 111 | 0.44 | 0.52 | **0.44** | 0.46 | 0.40 |
+| Exoplanet atmospheres | [2503.03931](https://arxiv.org/abs/2503.03931) | 45 / 135 | 0.67 | 0.54 | **0.64** | 0.56 | 0.75 |
+| Graphene thermal transport | [2108.08409](https://arxiv.org/abs/2108.08409) | 84 / 252 | 0.67 | 0.60 | **0.66** | 0.58 | 0.80 |
+| Lithium-ion battery degradation | [2112.02037](https://arxiv.org/abs/2112.02037) | 33 / 99 | 0.56 | 0.55 | **0.56** | 0.61 | 0.60 |
+| Medical image segmentation | [2012.04885](https://arxiv.org/abs/2012.04885) | 23 / 69 | 0.47 | 0.37 | **0.46** | 0.43 | 0.35 |
+| Microwave and acoustic absorbers | [2203.07036](https://arxiv.org/abs/2203.07036) | 111 / 290 | 0.60 | 0.57 | **0.60** | 0.52 | 0.90 |
+| Perovskite solar cells | [2403.16988](https://arxiv.org/abs/2403.16988) | 48 / 144 | 0.75 | 0.81 | **0.79** | 0.65 | 0.90 |
+| Retrieval-augmented language models | [2302.00083](https://arxiv.org/abs/2302.00083) | 42 / 126 | 0.53 | 0.28 | **0.49** | 0.43 | 0.65 |
 
 ### Figures
 
@@ -89,7 +99,8 @@ A full CiteFilter run, so you can see what it writes without installing it.
   absorbers (5 sections) written for this example.
 - **Library:** [`library.csv`](example/library.csv), 15 arXiv papers: 12 on absorbers and metamaterials, and
   3 deliberately off-topic (two on batteries, one on radar mapping) to show that unrelated papers sink.
-- **Settings:** local model on, 2 figures per section, no AI, no internet search.
+- **Settings:** local model on, 2 figures per section, no AI, no internet search. Made with version 1.1.1,
+  so the report names SPECTER2, the local model of that version; 1.2 gives similar matches (see below).
 
 **Open the report:** download [`report.html`](example/report.html) and open it in a browser. GitHub shows HTML
 files as code, and the figure images sit next to it in the same folder.
@@ -110,6 +121,9 @@ files as code, and the figure images sit next to it in the same folder.
 The two papers on the Rozanov thickness-bandwidth bound land on the section about that bound, and the three
 off-topic papers rank last. All 15 PDFs were read (abstract and introduction for 14, opening pages for 1), and
 83 figure captions were found; 8 figures were suggested and cropped.
+
+Run again with version 1.2 (SPECTER3-base) on the same draft and library, without the PDFs, the same two papers
+come first and the same three off-topic papers come last; the papers in between move by up to 9 points.
 
 ### Files
 

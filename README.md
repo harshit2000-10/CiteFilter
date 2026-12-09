@@ -14,7 +14,7 @@ Windows 10/11, 64-bit. Latest version:
 
 | Installer | Size | What it includes |
 |---|---|---|
-| [**CiteFilter-Setup-full.exe**](https://github.com/harshit2000-10/CiteFilter/releases/latest/download/CiteFilter-Setup-full.exe) | 597 MB | Everything, with the local model (SPECTER2) built in so it works offline. Recommended. |
+| [**CiteFilter-Setup-full.exe**](https://github.com/harshit2000-10/CiteFilter/releases/latest/download/CiteFilter-Setup-full.exe) | about 1.6 GB | Everything, with the local model (SPECTER3-base) built in so it works offline. Recommended. |
 | [CiteFilter-Setup-lite.exe](https://github.com/harshit2000-10/CiteFilter/releases/latest/download/CiteFilter-Setup-lite.exe) | 83 MB | Without the local model: matches by words only. |
 
 Windows shows a SmartScreen warning because the installer is not code-signed: click **More info**, then
@@ -49,7 +49,7 @@ on microwave absorbers, against a short example draft.
 - **Figures:** finds figure captions in the PDFs, suggests the best ones per section, and crops them out of the page.
 - **Permission help:** corresponding author and licence from OpenAlex, email address from the PDF, and a draft permission email. It never sends anything.
 - **Zotero:** reads a running Zotero 7 directly, or a CSV export.
-- **Optional local model:** SPECTER2 matches by meaning, on your own computer.
+- **Optional local model:** SPECTER3-base matches by meaning, on your own computer.
 - **Optional AI:** any OpenAI-style endpoint (a cloud provider or a local Ollama) can rate papers and personalise the emails.
 
 ## Install
@@ -113,8 +113,9 @@ The window has three screens, shown as steps at the top right: **Set up**, **Run
 2. Under **Your papers**, pick where they come from, **From Zotero** (the whole library or one collection),
    **CSV export** (a Zotero export) or **PDF folder** (a folder of PDF files), then click the dashed box.
 3. Set **Figures suggested per section** (default 3).
-4. Optional: tick **Match papers by meaning too** to add the local SPECTER2 model. The first use downloads
-   about 0.9 GB, later runs reuse it. Slower, usually better at synonyms. Not available in the lite edition.
+4. Optional: tick **Match papers by meaning too** to add the local SPECTER3-base model. It is built into the full
+   installer (run from source, the first use downloads about 1.2 GB). Slower: a first run on a few hundred papers
+   takes several minutes, repeat runs reuse its results. Better at synonyms. Not available in the lite edition.
 5. Press **Run CiteFilter** (it lights up once the draft and the papers are in). The Running screen shows
    the real steps, how many papers were read, matches and figures so far, and the tool's own log; a few
    minutes for a library of a few hundred papers. **Cancel** stops the run. While you wait you can switch to
@@ -228,9 +229,10 @@ against twice as many same-topic papers it does not cite, all judged on title an
 
 The full tables, per article and for figures, are on the [results page](results/README.md).
 
-Results (average precision, higher is better; random is about 0.33): word matching alone 0.610; words and
-the SPECTER2 local model averaged 50/50 (before) 0.514; words 85% + SPECTER2 15% (now) 0.589, with the best
-precision in the top 20. A cross-encoder reranker
+Results (average precision, higher is better; random is about 0.33; December 2026): word matching alone 0.586;
+the local model alone 0.531 with SPECTER3-base (version 1.2) against 0.400 with SPECTER2 (up to 1.1); words 85% +
+local model 15% 0.578 with SPECTER3-base against 0.567 with SPECTER2, with better precision in the top 20
+(0.669 against 0.644). A cross-encoder reranker
 (`rerank.py`; MiniLM-L6, mxbai-xsmall and bge-reranker-base tried) did not beat word matching (best 0.593),
 nor did it place figures better (right section first for 53% of figures, against 79% by words), so it is not
 shipped. To try one, put a cross-encoder in `models\reranker`; a *Re-check the top matches* switch appears.
@@ -245,7 +247,7 @@ word and says in plain words what is wrong if it does not answer (key refused, m
 not reachable); after **Save** the same check runs by itself and its result stays on the Set up screen.
 The model name must be the exact one the service lists, for example `claude-opus-5-5`, not "Claude 5.5".
 The switch next to **Settings** turns AI assist on or off without forgetting the endpoint, model and key.
-The local SPECTER2 model runs in every run while *Match papers by meaning too* is on (the default), AI or
+The local SPECTER3-base model runs in every run while *Match papers by meaning too* is on (the default), AI or
 not. With AI assist on, the AI's score decides the match and the report shows the local model's score
 beside it (`local_model_pct` in papers.csv); if the AI gives no ratings, the local model's ratings are used.
 The Results screen says who rated the papers.
@@ -266,7 +268,7 @@ python3 zotero_filter.py                                # built-in self-check
 ```
 
 AI options: `--llm-url`, `--llm-model`, `--llm-key`, `--llm-file`.
-For the local model also run `pip install torch adapters`.
+For the local model also run `pip install torch "sentence-transformers>=5.6"`.
 
 ## Troubleshooting
 
@@ -313,8 +315,8 @@ the installers to a release.
 ## Built with
 
 Python, scikit-learn, python-docx, Tkinter, [Poppler](https://poppler.freedesktop.org/) (run as a separate
-program), [OpenAlex](https://openalex.org/), and optionally [SPECTER2](https://huggingface.co/allenai/specter2)
-through `transformers` and `adapters`.
+program), [OpenAlex](https://openalex.org/), and optionally [SPECTER3-base](https://huggingface.co/allenai/specter3-base)
+through `transformers` and `sentence-transformers`.
 
 ## Licence
 

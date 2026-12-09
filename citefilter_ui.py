@@ -15,6 +15,7 @@ import os
 import queue
 import subprocess
 import sys
+import tempfile
 import threading
 import tkinter as tk
 from pathlib import Path
@@ -143,7 +144,7 @@ class App:
         tk.Label(row, text="Figures suggested per section", font=self.f_body, bg=CARD, fg=TEXT).pack(side="left")
         ttk.Spinbox(row, from_=1, to=10, width=4, textvariable=self.figs, font=self.f_body).pack(side="left", padx=10)
 
-        ttk.Checkbutton(files, text="Match papers by meaning too  (SPECTER2 local model: runs on this computer, nothing is sent out)",
+        ttk.Checkbutton(files, text="Match papers by meaning too  (SPECTER3-base local model: runs on this computer, nothing is sent out)",
                         variable=self.semantic).grid(row=5, column=0, columnspan=4, sticky="w", pady=(10, 0))
 
         ai = self.card(body, "AI assist", "Optional")
@@ -414,11 +415,29 @@ def selftest(report):
         lines.append(printed.getvalue().strip())
     except Exception as err:
         lines, ok = lines + [f"FAILED: {type(err).__name__}: {err}"], False
-    for name in ("torch", "transformers", "adapters"):  # only in the full edition
+    for name in ("torch", "transformers", "sentence_transformers"):  # only in the full edition
         try:
             lines.append(f"{name} {importlib.import_module(name).__version__}")
         except Exception as err:
             lines.append(f"{name}: not available ({type(err).__name__})")
+    if (core.APP_DIR / "models" / core.MODEL_FOLDER).is_dir():  # full edition: the bundled model must really work
+        cache = core.model_cache
+        try:
+            with tempfile.TemporaryDirectory() as temp, contextlib.redirect_stdout(io.StringIO()) as printed:
+                core.model_cache = lambda: Path(temp) / "model_cache.db"  # leave the user's cache alone
+                embed = core.load_specter()
+                if embed is None:
+                    raise RuntimeError(printed.getvalue().strip())
+                paper = embed([("Graphene foam absorbers", "Broadband microwave absorption by impedance matching.")])
+                near = embed([("Introduction", "Lightweight carbon foams absorb radar waves.")], query=True)
+                far = embed([("Introduction", "Coral reefs bleach during marine heatwaves.")], query=True)
+            closer = float(paper[0] @ near[0]) > float(paper[0] @ far[0])
+            lines.append(f"local model {core.MODEL_NAME}: {paper.shape[1]} dimensions, ranks by meaning: {closer}")
+            ok = ok and closer
+        except Exception as err:
+            lines, ok = lines + [f"local model FAILED: {type(err).__name__}: {err}"], False
+        finally:
+            core.model_cache = cache
     Path(report).write_text("\n".join(lines) + "\n", encoding="utf-8")
     sys.exit(0 if ok else 1)
 

@@ -352,7 +352,7 @@ function renderSetup() {
     : check.state === "failed" ? `<span style="color:#8F3A0E;flex:none;margin-top:-1px">${ICON.warn}</span><span style="color:#8F3A0E;overflow-wrap:anywhere"><strong>Not working.</strong> ${esc(check.message)} ${again}Test again</button></span>`
     : `<span style="color:#556779">Connection not tested yet. ${again}Test it now</button></span>`) + `</div>
       <div class="muted" style="margin-top:4px">${local ? "This model runs on this computer: nothing leaves it." : `${S.ai.has_key ? "Uses your API key. " : ""}Excerpts of your draft, abstracts and figure captions are sent to ${esc(host)}.`}</div>`;
-  const meaningPill = !S.local_model ? "not in this edition" : "SPECTER2 · runs on this computer";
+  const meaningPill = !S.local_model ? "not in this edition" : "SPECTER3-base · runs on this computer";
   const meaningText = !S.local_model ? "The lite edition has no local model. Install the full edition to use it."
     : "Finds papers that say the same thing in different words. Nothing is sent out." + (S.ai.on && S.semantic ? " It runs together with AI assist: you get both ratings." : "");
   const onlineSource = !!(S.papers && S.papers.source === "online") || (!S.papers && ui.source === "online");
@@ -1306,7 +1306,7 @@ function enterDone() {
   const text = none
     ? `None of the ${plural(sum.papers || 0, "paper")} reached the possible-match level for this draft, so none is suggested. The report still lists every paper, weakest matches included. Check that this is the right library for this draft.`
     : `${sum.matches} of ${plural(sum.papers || 0, "paper")} matched across ${plural(rows.length, "section")} and ${plural(sum.figures || 0, "figure")} picked, in ${fmt(r.took || 0)}.`;
-  const ratedBy = sum.rated_by === "ai" ? `<div style="font-size:13px;color:#0B5F54;margin-top:4px">Rated by AI assist (${esc(r.ai_model)}): ${sum.ai_rated} of ${plural(sum.papers || 0, "paper")}.${sum.local_model ? " The local model (SPECTER2) rated them all too: the report shows its score beside each AI score." : ""}</div>`
+  const ratedBy = sum.rated_by === "ai" ? `<div style="font-size:13px;color:#0B5F54;margin-top:4px">Rated by AI assist (${esc(r.ai_model)}): ${sum.ai_rated} of ${plural(sum.papers || 0, "paper")}.${sum.local_model ? " The local model (SPECTER3-base) rated them all too: the report shows its score beside each AI score." : ""}</div>`
     : r.ai ? `<div style="font-size:13px;color:#8F3A0E;margin-top:4px">AI assist did not answer, so the papers were rated by word matching${sum.rated_by === "words+meaning" ? " plus the local model" : ""}. Test the connection in Settings.</div>`
     : `<div class="muted" style="margin-top:4px">Rated by word matching${sum.rated_by === "words+meaning" ? " plus the local model" : " only"}${sum.reranked ? ", with each section's top papers and figures re-checked by the reranker" : ""}.</div>`;
   const foundOnline = r.search ? `<div style="font-size:13px;color:#075985;margin-top:4px">${sum.online ? `${sum.online} of the matches ${sum.online === 1 ? "was" : "were"} found online and ${sum.online === 1 ? "is" : "are"} not in your library yet. The report tags ${sum.online === 1 ? "it" : "them"} &ldquo;found online&rdquo;, with a link to each paper.` : "The internet search added no strong or possible matches."}</div>` : "";

@@ -24,11 +24,11 @@ probability of relevance. strong match >= 60%, possible match >= 40%, weak match
 below that. If no paper reaches 40% the report says so instead of suggesting the least bad
 one. A paper with no abstract and no PDF is judged on its title: check it by hand.
 
-Optional local model: --semantic adds SPECTER2, a model trained on scientific
+Optional local model: --semantic adds SPECTER3-base, a model trained on scientific
 papers that runs on this computer (no key, nothing sent out). It scores by
 meaning, so synonyms count, and is blended (15%) with the word-match score for
 papers. Figures stay on word matching, which did as well on captions in testing.
-Needs:  pip install adapters   (and ~840 MB of model files on first use)
+Needs:  pip install sentence-transformers   (and ~1.2 GB of model files on first use)
 
 Optional AI mode: point the tool at any OpenAI-style chat endpoint by giving
 LLM_BASE_URL and LLM_MODEL (plus LLM_API_KEY unless the model is local) in any
@@ -69,7 +69,7 @@ import numpy as np
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 
-VERSION = "1.1.1"
+VERSION = "1.2.0"
 APP_DIR = Path(__file__).parent  # also where a packaged app keeps its bundled files
 GOOD, MEDIUM = 0.6, 0.4  # match % from which a paper is a strong / possible match
 LABELS = {"strong": "strong match", "possible": "possible match", "weak": "weak match",
@@ -88,17 +88,18 @@ NO_FIGURES = re.compile(r"(?i)^\W*(?:\d+\W+)?(abstract|highlights|graphical abst
 # ponytail: the anchors below were set on 5 drafts x 10 papers (50 hand-labelled pairs); the raw
 # scores moved under 10% when the library grew from 3 to 130 texts. Re-check on more libraries.
 WORD_FULL = 0.10  # raw word-overlap (TF-IDF cosine) that counts as a 100% word match
-# Local model. SPECTER2 gives even unrelated papers a cosine near 0.85: on the labelled pairs
-# unrelated papers stayed under 0.89 (0.91 for papers from a neighbouring field), relevant ones
-# reached 0.905-0.95. Lower the floor if clearly relevant papers show 0% meaning match.
-SEMANTIC_FLOOR, SEMANTIC_FULL = 0.87, 0.95  # cosine shown as 0% / 100% meaning match
+# Local model (SPECTER3-base). Its cosine runs from about 0 (unrelated) to 0.8. The anchors cut its cosines at the
+# same points of their spread as SPECTER2's hand-checked anchors (0.87 / 0.95) did on tools/citation_benchmark.py
+# (18% of section-paper pairs below the floor). Lower the floor if clearly relevant papers show 0% meaning match.
+SEMANTIC_FLOOR, SEMANTIC_FULL = 0.27, 0.73  # cosine shown as 0% / 100% meaning match
 # Share of the meaning score in a paper's match (the rest is word overlap). On tools/citation_benchmark.py
-# (8 articles, the papers each cites vs same-topic papers it does not) 0.5 gave AP 0.514, 0.15 gave 0.589
-# with the best top-20 precision, words alone 0.610: the model nudges the ranking, words lead it.
+# (8 articles, the papers each cites vs same-topic papers it does not; data of December 2026): words alone AP 0.586,
+# SPECTER3-base alone 0.531 (SPECTER2 0.400), 0.15 of SPECTER3 0.578 (of SPECTER2 0.567), 0.3 0.570 with the best
+# top-20 precision: the model nudges the ranking, words lead it.
 MEANING_WEIGHT = 0.15
 FIG_MIN = 0.02  # raw word overlap a caption needs with a section before its figure is suggested there
 FIG_RERANK_MIN = 0.35  # reranker match a figure needs with a passage of the section (when the reranker runs)
-CHUNK_WORDS, CHUNK_STEP = 300, 250  # the model reads ~512 tokens, so long sections go in pieces
+CHUNK_WORDS, CHUNK_STEP = 300, 250  # long sections go in pieces (2000-word pieces scored worse on the benchmark)
 # What is read from each paper's PDF before judging it
 INTRO_WORDS = 900  # how much of the introduction is read
 INTRO_HEAD = re.compile(r"(?im)^[ \t]*(?:[1I][.)]?[ \t]+)?introduction[ \t]*$")
@@ -632,33 +633,42 @@ def similarity(queries, docs):
     return cosine_similarity(tfidf[len(queries):], tfidf[:len(queries)])
 
 
+MODEL_NAME = "SPECTER3-base"
+MODEL_REPO, MODEL_FOLDER = "allenai/specter3-base", "specter3_base"  # Hugging Face id; folder in models/ next to the app
+MODEL_DOWNLOAD = "1.2 GB"
+# SPECTER3 reads a query (here: a piece of the draft) with an instruction in front, and a paper as title + abstract
+QUERY_PREFIX = "Instruct: Given a query, find relevant scientific papers using their title and abstract.\nQuery: "
+
+
 def load_specter():
-    """Return embed([(title, text)]) -> unit vectors using SPECTER2, or None if unavailable."""
+    """Return embed([(title, text)], on_batch=None, query=False) -> unit vectors using SPECTER3-base,
+    or None if unavailable. query=True reads the pairs as queries (pieces of the draft), else as papers."""
     os.environ.setdefault("HF_HUB_DISABLE_PROGRESS_BARS", "1")
     try:
         import torch
         import transformers
-        from adapters import AutoAdapterModel
+        from sentence_transformers import SentenceTransformer
 
         transformers.logging.set_verbosity_error()
-        logging.getLogger("adapters").setLevel(logging.ERROR)
-        bundled = APP_DIR / "models"  # shipped with the .exe so the local model works offline
-        if (bundled / "specter2_base").is_dir() and (bundled / "specter2_adapter").is_dir():
-            base, adapter, source = str(bundled / "specter2_base"), str(bundled / "specter2_adapter"), "local"
+        transformers.logging.disable_progress_bar()  # "Loading weights" bar: noise in the run log
+        logging.getLogger("sentence_transformers").setLevel(logging.ERROR)
+        bundled = APP_DIR / "models" / MODEL_FOLDER  # shipped with the .exe so the local model works offline
+        if (bundled / "model.safetensors").is_file():
+            source = str(bundled)
             os.environ["HF_HUB_OFFLINE"] = os.environ["TRANSFORMERS_OFFLINE"] = "1"  # never go online for it
         else:
-            base, adapter, source = "allenai/specter2_base", "allenai/specter2", "hf"
-        tokenizer = transformers.AutoTokenizer.from_pretrained(base)
+            source = MODEL_REPO
         loaded = []
 
         def model():  # loaded only when a text is not in the cache: a repeat run often needs no model at all
             if not loaded:
-                m = AutoAdapterModel.from_pretrained(base)
-                m.load_adapter(adapter, source=source, load_as="proximity", set_active=True)
-                loaded.append(m.eval())
+                # float32: the weights are stored in bfloat16, which runs about 4x slower on a CPU
+                m = SentenceTransformer(source, device="cpu", model_kwargs={"dtype": torch.float32})
+                m.max_seq_length = 1024  # a draft piece or an abstract is well under this
+                loaded.append(m)
             return loaded[0]
 
-        if source == "hf":
+        if source == MODEL_REPO:
             model()  # the first download can fail: find out now, while word matching can still take over
     except Exception as err:  # library missing, no internet for the first download, version clash
         print(f"Local model unavailable ({type(err).__name__}: {err}). Using word matching only.")
@@ -669,15 +679,16 @@ def load_specter():
         rows = []
         with torch.no_grad():
             for i in range(0, len(texts), 8):
-                batch = tokenizer(texts[i:i + 8], padding=True, truncation=True, max_length=512,
-                                  return_tensors="pt", return_token_type_ids=False)
-                rows.append(torch.nn.functional.normalize(net(**batch).last_hidden_state[:, 0, :], dim=1))
+                rows.append(net.encode(texts[i:i + 8], batch_size=8, normalize_embeddings=True, convert_to_numpy=True))
                 if on_batch:
                     on_batch(len(texts[i:i + 8]))
-        return torch.cat(rows).numpy()
+        return np.concatenate(rows)
 
-    def embed(pairs, on_batch=None):
-        texts = [title + tokenizer.sep_token + text for title, text in pairs]
+    def embed(pairs, on_batch=None, query=False):
+        if query:
+            texts = [f"{QUERY_PREFIX}{title}\n\n{text}" for title, text in pairs]
+        else:
+            texts = [f"Title: {title}\n\nAbstract: {text}" for title, text in pairs]
         return cached_vectors(texts, read, on_batch)
 
     return embed
@@ -688,7 +699,9 @@ def model_cache():
     return output_dir() / "Library" / "model_cache.db"
 
 
-CACHE_TAG = "specter2-proximity-v1"  # change it if the model or how texts are put together changes
+CACHE_TAG = "specter3-base-v1"  # change it if the model or how texts are put together changes
+VECTOR_TABLE = "vectors_specter3"  # its own table: vectors from another model are never mixed in
+OLD_VECTOR_TABLES = ("vectors",)  # SPECTER2's (up to version 1.1.1), deleted on the first run
 
 
 def cached_vectors(texts, read, on_batch=None):
@@ -699,11 +712,17 @@ def cached_vectors(texts, read, on_batch=None):
     try:
         model_cache().parent.mkdir(parents=True, exist_ok=True)
         db = sqlite3.connect(model_cache(), timeout=15)
-        db.execute("CREATE TABLE IF NOT EXISTS vectors(hash TEXT PRIMARY KEY, data BLOB, used REAL)")
+        old = [t for (t,) in db.execute("SELECT name FROM sqlite_master WHERE type='table'") if t in OLD_VECTOR_TABLES]
+        for table in old:
+            db.execute(f"DROP TABLE {table}")
+        if old:
+            db.commit()
+            db.execute("VACUUM")  # give the old model's space back
+        db.execute(f"CREATE TABLE IF NOT EXISTS {VECTOR_TABLE}(hash TEXT PRIMARY KEY, data BLOB, used REAL)")
         wanted = list(dict.fromkeys(hashes))
         for i in range(0, len(wanted), 500):
             part = wanted[i:i + 500]
-            found.update(db.execute(f"SELECT hash, data FROM vectors WHERE hash IN ({','.join('?' * len(part))})",
+            found.update(db.execute(f"SELECT hash, data FROM {VECTOR_TABLE} WHERE hash IN ({','.join('?' * len(part))})",
                                     part).fetchall())
     except sqlite3.Error:  # a locked or broken cache must never stop a run: just read everything
         db = None
@@ -717,7 +736,7 @@ def cached_vectors(texts, read, on_batch=None):
             found[hashes[i]] = np.asarray(vector, dtype=np.float32).tobytes()
         if db:
             with contextlib.suppress(sqlite3.Error):
-                db.executemany("INSERT OR REPLACE INTO vectors VALUES(?, ?, strftime('%s','now'))",
+                db.executemany(f"INSERT OR REPLACE INTO {VECTOR_TABLE} VALUES(?, ?, strftime('%s','now'))",
                                [(hashes[i], found[hashes[i]]) for i in missing])
                 db.commit()
     if db:
@@ -742,8 +761,7 @@ def semantic_similarity(embed, sections, docs, on_batch=None):
     on_batch, if given, is called with the number of texts just read, to report progress.
     """
     chunks, owner = section_chunks(sections)
-    read = (lambda pairs: embed(pairs, on_batch)) if on_batch else embed
-    raw = read(docs) @ read(chunks).T
+    raw = embed(docs, on_batch) @ embed(chunks, on_batch, query=True).T
     owner = np.array(owner)
     best_chunk = np.stack([raw[:, owner == j].max(axis=1) for j in range(len(sections))], axis=1)
     return np.clip((best_chunk - SEMANTIC_FLOOR) / (SEMANTIC_FULL - SEMANTIC_FLOOR), 0, 1)
@@ -1248,11 +1266,11 @@ def main(draft, library, figs_per_section, config=None, semantic=False, progress
         sim, method, embed = words_sim.copy(), "words", None
         if with_model:
             tell("meaning", 0, 1)
-            print("Loading the local model..." if (APP_DIR / "models" / "specter2_base").is_dir()
-                  else "Loading the local model (the first run downloads about 840 MB)...")
+            print("Loading the local model..." if (APP_DIR / "models" / MODEL_FOLDER).is_dir()
+                  else f"Loading the local model (the first run downloads about {MODEL_DOWNLOAD})...")
             embed = load_specter()
         if embed:
-            # the model reads about 400 words at a time, so abstract and introduction go in separately
+            # abstract and introduction go in separately: a paper counts by the closer of the two
             texts, read = 2 * (len(papers) + len(section_chunks(sections)[0])), [0]
 
             def on_batch(count):
@@ -1393,9 +1411,9 @@ def main(draft, library, figs_per_section, config=None, semantic=False, progress
     online_found = [p for p in shortlist if (p.get("Found Via") or "") not in ("", "added by link", "added PDF")]
 
     e = html.escape
-    method = (f"an AI model ({e(config[1])})" + (", with the SPECTER2 local model's rating shown beside it" if embed else "")
+    method = (f"an AI model ({e(config[1])})" + (f", with the {MODEL_NAME} local model's rating shown beside it" if embed else "")
               if config else
-              "word overlap plus meaning (SPECTER2 local model)" if embed else "word overlap")
+              f"word overlap plus meaning ({MODEL_NAME} local model)" if embed else "word overlap")
     if recheck and loaded and loaded[0]:
         method += (", then each section's top papers re-checked by a reranker that reads the section and the "
                    "abstract together; figures are re-checked the same way, with the sentences that discuss them")
@@ -1697,7 +1715,7 @@ def demo():
 
     # fake 2-d embeddings: 0 deg = topic A, 90 deg = topic B; "long" needs its 2nd chunk to match
     angle = {"docA": 0, "docB": 90, "docMid": 45, "A": 0, "B": 90}
-    def fake_embed(pairs):
+    def fake_embed(pairs, on_batch=None, query=False):
         degrees = [angle.get(title, 90 if "late" in text.split()[:CHUNK_STEP] else 0) for title, text in pairs]
         return np.array([[np.cos(np.radians(d)), np.sin(np.radians(d))] for d in degrees])
     scale = SEMANTIC_FLOOR, SEMANTIC_FULL
@@ -1773,7 +1791,7 @@ def cli(argv=None):
     ap.add_argument("library", nargs="?")
     ap.add_argument("--figs", type=int, default=3, help="figures suggested per section (default 3)")
     ap.add_argument("--semantic", action="store_true",
-                    help="also match by meaning with the SPECTER2 local model (needs: pip install adapters)")
+                    help="also match by meaning with the SPECTER3-base local model (needs: pip install sentence-transformers)")
     ai = ap.add_argument_group("optional AI mode (any OpenAI-style endpoint)")
     ai.add_argument("--llm-url", default="", help="base URL, e.g. http://localhost:11434/v1")
     ai.add_argument("--llm-model", default="", help="model name at that endpoint")

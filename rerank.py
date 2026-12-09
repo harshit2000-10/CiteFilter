@@ -1,7 +1,7 @@
 """Second opinion on the top matches: a cross-encoder reranker reads a passage of the draft and a paper's
 title and abstract together, and says how well the paper supports that passage.
 
-The first pass (word overlap plus the SPECTER2 local model) compares two separately made summaries, which is
+The first pass (word overlap plus the SPECTER3-base local model) compares two separately made summaries, which is
 fast enough for a whole library. The reranker reads both texts at once, which is slower but sharper, so it only
 re-checks each section's best candidates (TOP_K). Its verdict is blended with the first pass. The same model
 re-checks figure captions (with the sentences that discuss each figure) against each section.
@@ -125,7 +125,7 @@ def chunks(sections):
 def closeness(passages, docs, embed=None):
     """How close each passage is to each doc, (docs, passages): the local model's cosine, else word overlap."""
     if embed is not None:
-        return embed(docs) @ embed(passages).T
+        return embed(docs) @ embed(passages, query=True).T
     return core.similarity([t for _, t in passages], [f"{t}. {a}" for t, a in docs])
 
 
@@ -187,7 +187,7 @@ def benchmark(cases, metrics, models=None):
         words = np.clip(core.similarity(bodies, [f"{t} {a}" for t, a in docs]) / core.WORD_FULL, 0, 1)
         meaning = core.semantic_similarity(embed, sections, docs)
         first = (1 - core.MEANING_WEIGHT) * words + core.MEANING_WEIGHT * meaning
-        runs = {"words": words, "meaning (SPECTER2)": meaning, "words+meaning (now)": first}
+        runs = {"words": words, "meaning (SPECTER3-base)": meaning, "words+meaning (now)": first}
         for name, score in loaded.items():
             started, n = time.time(), [0]
             rr = rerank_matrix(score, sections, docs, first, embed, on_batch=lambda k: n.__setitem__(0, n[0] + k))
