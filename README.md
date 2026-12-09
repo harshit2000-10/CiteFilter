@@ -14,7 +14,7 @@ Windows 10/11, 64-bit. Latest version:
 
 | Installer | Size | What it includes |
 |---|---|---|
-| [**CiteFilter-Setup-full.exe**](https://github.com/harshit2000-10/CiteFilter/releases/latest/download/CiteFilter-Setup-full.exe) | about 1.6 GB | Everything, with the local model (SPECTER3-base) built in so it works offline. Recommended. |
+| [**CiteFilter-Setup-full.exe**](https://github.com/harshit2000-10/CiteFilter/releases/latest/download/CiteFilter-Setup-full.exe) | about 1.1 GB | Everything, with the local model (SPECTER3-base) built in so it works offline. Recommended. |
 | [CiteFilter-Setup-lite.exe](https://github.com/harshit2000-10/CiteFilter/releases/latest/download/CiteFilter-Setup-lite.exe) | 83 MB | Without the local model: matches by words only. |
 
 Windows shows a SmartScreen warning because the installer is not code-signed: click **More info**, then
