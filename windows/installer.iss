@@ -23,6 +23,11 @@ WizardStyle=modern
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; Flags: unchecked
 
+[InstallDelete]
+; an update replaces the bundled libraries and model as a whole: leftovers of the old version (for example the
+; SPECTER2 model and the adapters library of 1.1.x) must not stay behind. Only the app's own files live here.
+Type: filesandordirs; Name: "{app}\_internal"
+
 [Files]
 Source: "..\dist\CiteFilter\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
 
